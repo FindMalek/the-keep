@@ -200,6 +200,9 @@ The record also keeps the repo and worktree, since a ticket worktree is usually 
 read again; without one, a deleted `<repo>/.claude/worktrees/<name>` or `<repo>-<ticket>` directory is matched to the
 checkout still next to it.
 
+On a machine that reaches the tailnet only through a userspace proxy, set `KEEP_SESSIONS_SOCKS_PROXY=127.0.0.1:1055`
+(a local `host:port`): push and pull then go through curl's SOCKS5.
+
 A session with no such record gets the account signed in when it was read, shown with a `~`. Other tools get the
 provider their messages name. `KEEP_SESSIONS_EXCLUDE` (comma-separated) keeps sessions whose directory or repo
 contains one of its values off the machine's store and out of every push. Cursor and Zed are not read: Zed keeps
