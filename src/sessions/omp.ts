@@ -19,6 +19,7 @@ export function parseOmpSession(jsonl: string, machine: string): ParsedSession |
   let title: string | null = null;
   let effort: string | null = null;
   let costUsd = 0;
+  let lastResult = 0;
   let priced = false;
 
   for (const raw of jsonl.split("\n")) {
@@ -41,6 +42,8 @@ export function parseOmpSession(jsonl: string, machine: string): ParsedSession |
       if (!call) continue;
       call.output = textOf(m.content);
       call.status = m.isError ? "error" : "completed";
+      // A result landing after its call is new activity: endedAt must move or push never resends it.
+      if (at) lastResult = Math.max(lastResult, at);
     } else if (m.role === "user") {
       const text = textOf(m.content);
       if (text.trim()) messages.push(blank("user", text, at));
@@ -92,7 +95,7 @@ export function parseOmpSession(jsonl: string, machine: string): ParsedSession |
       branch: null,
       title,
       startedAt: Math.min(...stamps),
-      endedAt: Math.max(...stamps),
+      endedAt: Math.max(...stamps, lastResult),
       costUsd: priced ? costUsd : null,
       models: [...models.values()],
       effort,

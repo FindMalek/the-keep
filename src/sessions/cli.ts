@@ -44,7 +44,11 @@ const upToDate = (id: string, path: string) => {
 function keep(parsed: ParsedSession | null, path: string): boolean {
   if (!parsed) return false;
   const full = withContext(parsed, context, fromHome(path));
-  if (skipped(full.session)) return false;
+  if (skipped(full.session)) {
+    // stored before the exclude or before its repo was known: never leave a sendable copy behind
+    store.remove(full.session.id);
+    return false;
+  }
   store.upsert(full);
   return true;
 }
@@ -159,7 +163,8 @@ async function push(): Promise<void> {
   for (const row of store.index()) {
     if ((pushed[row.id] ?? 0) >= row.endedAt) continue;
     const parsed = store.get(row.id)!;
-    if (skipped(parsed.session)) continue;
+    // checked again with the repo resolved now: a row stored by an older client has none
+    if (skipped(parsed.session) || skipped({ directory: parsed.session.directory, repo: context.git(parsed.session.directory).repo })) continue;
     const res = await fetch(`${url}/api/sessions`, {
       method: "POST",
       headers: { "x-keep-action": "1", "content-type": "application/json" },

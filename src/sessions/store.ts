@@ -61,6 +61,8 @@ function ftsQuery(q: string): string | null {
 }
 
 /** Sessions live in their own SQLite file next to the dashboard's history DB. */
+const CONTEXT_KEYS = ["account", "accountInferred", "profile", "repo", "worktree", "filesChanged", "effort", "entrypoint", "rawPath"] as const;
+
 export class SessionStore {
   private readonly db: Database;
   readonly prices: PriceBook;
@@ -168,9 +170,16 @@ export class SessionStore {
   /** Idempotent: a session that was already stored is replaced, so a growing live session just updates. */
   upsert({ session: s, messages }: ParsedSession): void {
     this.db.transaction(() => {
-      const old = this.db.query("SELECT rowid FROM sessions WHERE id = ?").get(s.id) as { rowid: number } | null;
+      const old = this.db.query("SELECT rowid, account, profile, repo, extra FROM sessions WHERE id = ?").get(s.id) as
+        | { rowid: number; account: string | null; profile: Session["profile"]; repo: string | null; extra: string | null }
+        | null;
       if (old) this.db.run("DELETE FROM messages_fts WHERE rowid = ?", [old.rowid]);
       this.db.run("DELETE FROM sessions WHERE id = ?", [s.id]);
+      // A client from before accounts and repos sends none of these: keep what a newer one recorded instead of nulling it.
+      const before = old ? { account: old.account ? (JSON.parse(old.account) as Session["account"]) : null, profile: old.profile, repo: old.repo, ...(old.extra ? JSON.parse(old.extra) : {}) } : {};
+      const merged: Record<string, unknown> = { ...s };
+      for (const key of CONTEXT_KEYS) if (merged[key] === undefined) merged[key] = (before as Record<string, unknown>)[key];
+      s = merged as unknown as Session;
       const extra = { accountInferred: s.accountInferred, worktree: s.worktree, filesChanged: s.filesChanged, effort: s.effort, entrypoint: s.entrypoint, rawPath: s.rawPath };
       const { lastInsertRowid } = this.db.run(
         `INSERT INTO sessions (id, tool, machine, native_id, directory, branch, title, started_at, ended_at, cost_usd, models, account, account_key, profile, repo, extra)
@@ -191,6 +200,18 @@ export class SessionStore {
     this.summaries.delete(s.id);
     const parent = this.parentOf(s.id);
     if (parent) this.summaries.delete(parent.parent_id);
+  }
+
+  /** Drops a session and its search row, e.g. when it became excluded after it was stored. */
+  remove(id: string): void {
+    this.db.transaction(() => {
+      const old = this.db.query("SELECT rowid FROM sessions WHERE id = ?").get(id) as { rowid: number } | null;
+      if (!old) return;
+      this.db.run("DELETE FROM messages_fts WHERE rowid = ?", [old.rowid]);
+      this.db.run("DELETE FROM messages WHERE session_id = ?", [id]);
+      this.db.run("DELETE FROM sessions WHERE id = ?", [id]);
+    })();
+    this.summaries.delete(id);
   }
 
   /** Every session id with its last activity, without the cost work `list` does. */
@@ -227,7 +248,9 @@ export class SessionStore {
       const names = ["s.title LIKE ?", "s.directory LIKE ?", "s.branch LIKE ?", "s.repo LIKE ?"];
       const match = ftsQuery(filter.q);
       const hits = "SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?";
-      const text = match ? [`s.rowid IN (${hits})`, `s.id IN (SELECT l.parent_id FROM links l JOIN sessions c ON c.id = l.child_id WHERE c.rowid IN (${hits}))`] : [];
+      // Runs spawn runs: a hit deep in a run surfaces the conversation at the top of its chain.
+      const up = `WITH RECURSIVE up(id) AS (SELECT c.id FROM sessions c WHERE c.rowid IN (${hits}) UNION SELECT l.parent_id FROM links l JOIN up ON l.child_id = up.id) SELECT id FROM up`;
+      const text = match ? [`s.id IN (${up})`] : [];
       clauses.push(`(${[...names, ...text].join(" OR ")})`);
       args.push(...names.map(() => `%${filter.q}%`), ...text.map(() => match!));
     }

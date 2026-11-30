@@ -152,6 +152,27 @@ describe("subagent runs", () => {
     store.close();
   });
 
+  test("search finds a word that only a run of a run said", () => {
+    const store = newStore();
+    const host = parseClaudeSession(parent, "mac")!;
+    const child = parseClaudeSession(run("find the slow query"), "mac", true)!;
+    const grandchild = parseClaudeSession(run("dig deeper").replaceAll("abc123def", "fed321cba").replace("it is the join", "zanzibarword"), "mac", true)!;
+    for (const p of [host, child, grandchild]) store.upsert(p);
+    store["db"].run("INSERT OR REPLACE INTO links VALUES (?,?,?,?)", [grandchild.session.id, child.session.id, null, null]);
+    expect(store.list({ q: "zanzibarword" }).map((r) => r.id)).toEqual([host.session.id]);
+    store.close();
+  });
+
+  test("removing a session drops it from list and search", () => {
+    const store = newStore();
+    const host = parseClaudeSession(parent, "mac")!;
+    store.upsert(host);
+    store.remove(host.session.id);
+    expect(store.list()).toHaveLength(0);
+    expect(store.get(host.session.id)).toBeNull();
+    store.close();
+  });
+
   test("an orphan run stays listed on its own", () => {
     const store = newStore();
     const child = parseClaudeSession(run("anything"), "mac", true)!;
@@ -205,7 +226,7 @@ describe("omp", () => {
       ].join("\n"),
       "mac",
     )!;
-    expect(parsed.session).toMatchObject({ id: "omp:mac:o1", tool: "omp", directory: "/work/app", effort: "high", costUsd: 0.02 });
+    expect(parsed.session).toMatchObject({ id: "omp:mac:o1", tool: "omp", directory: "/work/app", effort: "high", costUsd: 0.02, endedAt: 2100 });
     expect(parsed.messages[1]).toMatchObject({ tokensIn: 10, tokensOut: 4, cacheRead: 3, cacheWrite: 2, provider: "openrouter", latencyMs: 900 });
     expect(parsed.messages[1]!.toolCalls[0]).toMatchObject({ name: "write", output: "wrote", status: "completed" });
     expect(isParsedSession(parsed)).toBe(true);
@@ -277,6 +298,16 @@ describe("account and context", () => {
     expect(isExcluded({ directory: "/Users/me/Projects/secret-2", repo: null }, excludes)).toBe(true);
     expect(isExcluded({ directory: "/tmp/x", repo: "Acme/api" }, excludes)).toBe(true);
     expect(isExcluded({ directory: "/tmp/x", repo: "FindMalek/app" }, excludes)).toBe(false);
+  });
+
+  test("an older client pushing the same session keeps the recorded account and repo", () => {
+    const store = new SessionStore(dir());
+    const full = withContext(parseClaudeSession(edit, "mac")!, context(dir(), "FindMalek/app"), ".claude/projects/p/s1.jsonl");
+    store.upsert(full);
+    const { account, accountInferred, profile, repo, worktree, filesChanged, effort, entrypoint, rawPath, ...bare } = full.session;
+    store.upsert({ session: bare as typeof full.session, messages: full.messages });
+    expect(store.get(full.session.id)!.session).toMatchObject({ repo: "FindMalek/app", profile: "personal", rawPath: ".claude/projects/p/s1.jsonl" });
+    expect(store.get(full.session.id)!.session.account!.email).toBe("now@example.com");
   });
 
   test("mark exits 0 and prints nothing on garbage input", () => {
