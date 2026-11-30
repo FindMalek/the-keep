@@ -56,7 +56,8 @@ interface TokenRow {
 
 /** An FTS5 query that matches every word of `q` as a prefix; null when it has no words. */
 function ftsQuery(q: string): string | null {
-  const words = q.match(/[\p{L}\p{N}_]+/gu);
+  // unicode61 splits on underscores, so `auth_hand` has to become two prefix terms to match `authenticate handler`
+  const words = q.match(/[\p{L}\p{N}]+/gu);
   return words ? words.map((word) => `"${word}"*`).join(" ") : null;
 }
 
@@ -202,8 +203,15 @@ export class SessionStore {
     if (parent) this.summaries.delete(parent.parent_id);
   }
 
+  /** Ids of stored sessions whose directory and repo pass `test`, read without loading messages. */
+  matching(test: (session: { directory: string | null; repo: string | null }) => boolean): string[] {
+    const rows = this.db.query("SELECT id, directory, repo FROM sessions").all() as { id: string; directory: string | null; repo: string | null }[];
+    return rows.filter((row) => test(row)).map((row) => row.id);
+  }
+
   /** Drops a session and its search row, e.g. when it became excluded after it was stored. */
   remove(id: string): void {
+    const parent = this.parentOf(id);
     this.db.transaction(() => {
       const old = this.db.query("SELECT rowid FROM sessions WHERE id = ?").get(id) as { rowid: number } | null;
       if (!old) return;
@@ -212,6 +220,7 @@ export class SessionStore {
       this.db.run("DELETE FROM sessions WHERE id = ?", [id]);
     })();
     this.summaries.delete(id);
+    if (parent) this.summaries.delete(parent.parent_id);
   }
 
   /** Every session id with its last activity, without the cost work `list` does. */

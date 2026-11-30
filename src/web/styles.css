@@ -2821,6 +2821,23 @@ button.log-source {
   cursor: pointer;
 }
 
+.cell-button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell-button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+
 .trend {
   display: flex;
   flex-direction: column;

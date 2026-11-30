@@ -63,6 +63,8 @@ function safeDir(p: string): string[] {
 
 function ingest(): void {
   let added = 0;
+  // An exclude added later must also catch sessions the freshness checks below would skip.
+  if (excludes.length) for (const id of store.matching((session) => skipped(session))) store.remove(id);
   const claudeRoot = flag("claude") ?? join(homedir(), ".claude/projects");
   for (const proj of safeDir(claudeRoot)) {
     const projectDir = join(claudeRoot, proj);

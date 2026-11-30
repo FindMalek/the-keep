@@ -163,6 +163,25 @@ describe("subagent runs", () => {
     store.close();
   });
 
+  test("an underscore query matches the words it joins", () => {
+    const store = newStore();
+    store.upsert(parseClaudeSession(parent.replace("look into it", "authenticate handler"), "mac")!);
+    expect(store.list({ q: "auth_hand" })).toHaveLength(1);
+    store.close();
+  });
+
+  test("removing a run updates its conversation's totals", () => {
+    const store = newStore();
+    const host = parseClaudeSession(parent, "mac")!;
+    const child = parseClaudeSession(run("find the slow query"), "mac", true)!;
+    store.upsert(host);
+    store.upsert(child);
+    expect(store.conversation(host.session.id)!.subagents).toHaveLength(1);
+    store.remove(child.session.id);
+    expect(store.conversation(host.session.id)!.subagents ?? []).toHaveLength(0);
+    store.close();
+  });
+
   test("removing a session drops it from list and search", () => {
     const store = newStore();
     const host = parseClaudeSession(parent, "mac")!;

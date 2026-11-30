@@ -37,6 +37,11 @@ function dayStart(day: string): number {
   return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).getTime();
 }
 
+/** The last `span` calendar days, oldest first. Stepped by date, not 24 h: a DST day is 23 or 25 hours. */
+function lastDays(span: number, end = new Date()): string[] {
+  return Array.from({ length: span }, (_, index) => isoDay(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (span - 1 - index)).getTime()));
+}
+
 interface DayTotal {
   usd: number;
   tokens: number;
@@ -211,14 +216,17 @@ function ModelsPanel({ usage, range, onModel }: { usage: UsageDay[]; range: Rang
 interface Share {
   tokens: number;
   usd: number;
+  /** messages with tokens but no price: the cost shown is a floor, not the total */
+  unpriced: number;
 }
 
 function sharesBy(usage: UsageDay[], keyOf: (row: UsageDay) => string | null): [string | null, Share][] {
   const shares = new Map<string | null, Share>();
   for (const row of usage) {
-    const entry = shares.get(keyOf(row)) ?? { tokens: 0, usd: 0 };
+    const entry = shares.get(keyOf(row)) ?? { tokens: 0, usd: 0, unpriced: 0 };
     entry.tokens += tokensOf(row);
     entry.usd += row.costUsd;
+    entry.unpriced += row.unpriced;
     shares.set(keyOf(row), entry);
   }
   return [...shares].sort((a, b) => b[1].usd - a[1].usd || b[1].tokens - a[1].tokens);
@@ -241,10 +249,24 @@ function ShareTable({ head, rows, onPick }: { head: string; rows: [string | null
       </thead>
       <tbody>
         {rows.map(([name, share]) => (
-          <tr key={name ?? ""} className={name ? "row-click" : undefined} onClick={name ? () => onPick(name) : undefined} title={name ? `show ${name} sessions` : "recorded before accounts were tracked"}>
-            <td className={`ellipsis${name ? "" : " muted"}`}>{name ?? "not recorded"}</td>
+          <tr key={name ?? ""} className={name ? "row-click" : undefined} onClick={name ? () => onPick(name) : undefined}>
+            <td className={`ellipsis${name ? "" : " muted"}`}>
+              {name ? (
+                <button type="button" className="cell-button ellipsis" onClick={(event) => (event.stopPropagation(), onPick(name))} title={`show ${name} sessions`}>
+                  {name}
+                </button>
+              ) : (
+                <span title="recorded before accounts were tracked">not recorded</span>
+              )}
+            </td>
             <td className="num right muted">{compact(share.tokens)}</td>
-            <td className="num right">{usd(share.usd)}</td>
+            <td className="num right">
+              {share.unpriced ? (
+                <span className="level-warn" title={`${share.unpriced} messages have no price, so this is a floor`}>≥{usd(share.usd)}</span>
+              ) : (
+                usd(share.usd)
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -275,8 +297,7 @@ const TREND_ROWS = 6;
 function TrendPanel({ usage, span }: { usage: UsageDay[]; span: number }) {
   const [by, setBy] = useState<(typeof TREND_BY)[number]>("model");
   const [metric, setMetric] = useState<(typeof TREND_METRIC)[number]>("cost");
-  const today = dayStart(isoDay(Date.now()));
-  const days = Array.from({ length: span }, (_, index) => isoDay(today - (span - 1 - index) * DAY));
+  const days = lastDays(span);
   const first = days[0] ?? "";
   const format = metric === "cost" ? usd : compact;
   const groups = new Map<string, { total: number; days: Map<string, number> }>();
