@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AiUsageEntry, SessionListRow, UsageDay } from "../../shared/types";
 import { DitherBars } from "../components/dither-bars";
 import { FilterBar, Select } from "../components/filter-bar";
@@ -35,6 +35,11 @@ function isoDay(ms: number): string {
 function dayStart(day: string): number {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1).getTime();
+}
+
+/** The last `span` calendar days, oldest first. Stepped by date, not 24 h: a DST day is 23 or 25 hours. */
+function lastDays(span: number, end = new Date()): string[] {
+  return Array.from({ length: span }, (_, index) => isoDay(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (span - 1 - index)).getTime()));
 }
 
 interface DayTotal {
@@ -208,6 +213,142 @@ function ModelsPanel({ usage, range, onModel }: { usage: UsageDay[]; range: Rang
   );
 }
 
+interface Share {
+  tokens: number;
+  usd: number;
+  /** messages with tokens but no price: the cost shown is a floor, not the total */
+  unpriced: number;
+}
+
+function sharesBy(usage: UsageDay[], keyOf: (row: UsageDay) => string | null): [string | null, Share][] {
+  const shares = new Map<string | null, Share>();
+  for (const row of usage) {
+    const entry = shares.get(keyOf(row)) ?? { tokens: 0, usd: 0, unpriced: 0 };
+    entry.tokens += tokensOf(row);
+    entry.usd += row.costUsd;
+    entry.unpriced += row.unpriced;
+    shares.set(keyOf(row), entry);
+  }
+  return [...shares].sort((a, b) => b[1].usd - a[1].usd || b[1].tokens - a[1].tokens);
+}
+
+function ShareTable({ head, rows, onPick }: { head: string; rows: [string | null, Share][]; onPick: (value: string) => void }) {
+  return (
+    <table className="table table-compact">
+      <colgroup>
+        <col />
+        <col style={{ width: "8ch" }} />
+        <col style={{ width: "9ch" }} />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>{head}</th>
+          <th className="right">tokens</th>
+          <th className="right">cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, share]) => (
+          <tr key={name ?? ""} className={name ? "row-click" : undefined} onClick={name ? () => onPick(name) : undefined}>
+            <td className={`ellipsis${name ? "" : " muted"}`}>
+              {name ? (
+                <button type="button" className="cell-button ellipsis" onClick={(event) => (event.stopPropagation(), onPick(name))} title={`show ${name} sessions`}>
+                  {name}
+                </button>
+              ) : (
+                <span title="recorded before accounts were tracked">not recorded</span>
+              )}
+            </td>
+            <td className="num right muted">{compact(share.tokens)}</td>
+            <td className="num right">
+              {share.unpriced ? (
+                <span className="level-warn" title={`${share.unpriced} messages have no price, so this is a floor`}>≥{usd(share.usd)}</span>
+              ) : (
+                usd(share.usd)
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function AccountsPanel({ usage, range, onAccount, onProfile }: { usage: UsageDay[]; range: Range; onAccount: (account: string) => void; onProfile: (profile: string) => void }) {
+  return (
+    <Panel id="accounts" title="by account" span={4} meta={`${range === "all" ? "all time" : range} · tokens · cost`}>
+      {usage.length === 0 ? (
+        <Empty>no usage in this range</Empty>
+      ) : (
+        <>
+          <ShareTable head="account" rows={sharesBy(usage, (row) => row.account)} onPick={onAccount} />
+          <ShareTable head="profile" rows={sharesBy(usage, (row) => row.profile)} onPick={onProfile} />
+        </>
+      )}
+      <p className="small muted box-foot">subscription sessions are priced as the same tokens would cost on the API</p>
+    </Panel>
+  );
+}
+
+const TREND_BY = ["model", "account"] as const;
+const TREND_METRIC = ["cost", "tokens"] as const;
+const TREND_ROWS = 6;
+
+function TrendPanel({ usage, span }: { usage: UsageDay[]; span: number }) {
+  const [by, setBy] = useState<(typeof TREND_BY)[number]>("model");
+  const [metric, setMetric] = useState<(typeof TREND_METRIC)[number]>("cost");
+  const days = lastDays(span);
+  const first = days[0] ?? "";
+  const format = metric === "cost" ? usd : compact;
+  const groups = new Map<string, { total: number; days: Map<string, number> }>();
+  for (const row of usage) {
+    if (row.day < first) continue;
+    const name = by === "model" ? shortModel(row.model) : (row.account ?? "not recorded");
+    const value = metric === "cost" ? row.costUsd : tokensOf(row);
+    const group = groups.get(name) ?? { total: 0, days: new Map<string, number>() };
+    group.total += value;
+    group.days.set(row.day, (group.days.get(row.day) ?? 0) + value);
+    groups.set(name, group);
+  }
+  const rows = [...groups].sort((a, b) => b[1].total - a[1].total).slice(0, TREND_ROWS);
+  // One scale for every row, so a tall bar means the same amount in each.
+  const max = Math.max(0, ...rows.flatMap(([, group]) => [...group.days.values()]));
+  const labels = days.map((day) => new Date(dayStart(day)).toLocaleDateString([], { day: "numeric", month: "short" }).toLowerCase());
+  const tabs: ReactNode = (
+    <>
+      <Tabs options={TREND_BY} value={by} onChange={setBy} label="group by" />
+      <Tabs options={TREND_METRIC} value={metric} onChange={setMetric} label="measure" />
+    </>
+  );
+  return (
+    <Panel id="trend" title="per day" span={8} meta={`${metric} by ${by} · last ${span} days${groups.size > rows.length ? ` · top ${rows.length} of ${groups.size}` : ""}`} actions={tabs}>
+      {rows.length === 0 ? (
+        <Empty>no usage in this range</Empty>
+      ) : (
+        <ul className="trend">
+          {rows.map(([name, group], index) => (
+            <li key={name} className="trend-row">
+              <span className="ellipsis" title={name}>
+                {name}
+              </span>
+              <span className="num right muted">{format(group.total)}</span>
+              <DitherBars
+                values={days.map((day) => group.days.get(day) ?? 0)}
+                max={max || undefined}
+                height={24}
+                format={format}
+                labels={labels}
+                axis={index === rows.length - 1}
+                label={`${metric} per day for ${name}`}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
 function SessionRow({ row }: { row: SessionListRow }) {
   const tokens = tokensOf(row);
   const differs = row.costUsd !== null && row.reportedUsd !== null && row.reportedUsd > 0 && Math.abs(row.costUsd - row.reportedUsd) / row.reportedUsd > 0.05;
@@ -223,16 +364,22 @@ function SessionRow({ row }: { row: SessionListRow }) {
           </span>
         )}
       </a>
-      <span className="session-project ellipsis muted" title={row.directory ?? undefined}>
-        {projectOf(row.directory)}
+      <span className="session-project ellipsis muted" title={[row.repo, row.directory, row.profile].filter(Boolean).join(" · ") || undefined}>
+        {row.repo?.split("/").at(-1) ?? projectOf(row.directory)}
+        {row.branch && ` · ${row.branch}`}
       </span>
-      <span className="session-tool ellipsis muted" title={row.machine}>
+      <span
+        className="session-tool ellipsis muted"
+        title={[row.machine, row.account, row.plan, row.profile, row.accountInferred ? "account not recorded at start: the one signed in when it was read" : null].filter(Boolean).join(" · ")}
+      >
         {row.tool.replace("claude-code", "claude")}
+        {row.account && ` · ${row.accountInferred ? "~" : ""}${row.account.split("@")[0]}`}
       </span>
       <span className="session-model ellipsis muted">{row.models.map(shortModel).join(", ") || "—"}</span>
       <span className="n-count">{compact(tokens)}</span>
-      <span className="n-usd" title={row.reportedUsd !== null ? `tool reported ${usd(row.reportedUsd)}` : "tool reported no cost"}>
+      <span className="n-usd" title={row.costEstimated ? "estimate: tokens × list prices; the tool reported no cost" : row.reportedUsd !== null ? `tool reported ${usd(row.reportedUsd)}` : "tool reported no cost"}>
         {differs && <span className="muted">≠ </span>}
+        {row.costEstimated && <span className="muted">~</span>}
         {row.costUsd === null ? <span className="muted">—</span> : usd(row.costUsd)}
       </span>
     </li>
@@ -255,6 +402,9 @@ export function SessionsPage({ aiUsage }: { aiUsage: AiUsageEntry[] }) {
     machine: search.get("machine") ?? "",
     project: search.get("project") ?? "",
     model: search.get("model") ?? "",
+    account: search.get("account") ?? "",
+    profile: search.get("profile") ?? "",
+    repo: search.get("repo") ?? "",
     q: search.get("q") ?? "",
     from: search.get("from") ? Number(search.get("from")) : null,
     to: search.get("to") ? Number(search.get("to")) : null,
@@ -307,16 +457,18 @@ export function SessionsPage({ aiUsage }: { aiUsage: AiUsageEntry[] }) {
 
   return (
     <>
-      <PageHeader title="sessions" meta={`${list.total.toLocaleString()} conversations ${query.q || query.tool || query.model || query.project || query.machine || query.from ? "match" : range === "all" ? "logged" : `in ${range}`} · prices from models.dev${list.pricesUpdatedAt ? `, ${since(list.pricesUpdatedAt)}` : ""}`}>
+      <PageHeader title="sessions" meta={`${list.total.toLocaleString()} conversations ${query.q || query.tool || query.model || query.project || query.machine || query.account || query.profile || query.repo || query.from ? "match" : range === "all" ? "logged" : `in ${range}`} · prices from models.dev${list.pricesUpdatedAt ? `, ${since(list.pricesUpdatedAt)}` : ""}`}>
         <Tabs options={RANGES} value={range} onChange={(next) => setQuery({ range: next === "30d" ? null : next })} label="range" />
       </PageHeader>
       <div className="grid">
         <StatTiles tiles={tiles} label="ai usage" />
         <CostPanel usage={usage} range={range} onDay={(day) => setQuery({ from: dayStart(day), to: dayStart(day) + DAY })} />
         <ModelsPanel usage={inRange} range={range} onModel={(model) => setQuery({ model })} />
+        <TrendPanel usage={usage} span={span} />
+        <AccountsPanel usage={inRange} range={range} onAccount={(account) => setQuery({ account })} onProfile={(profile) => setQuery({ profile })} />
         <Panel id="list" title="sessions" meta={`${list.rows.length} of ${list.total}`} flush>
           <div className="box-pad">
-            <FilterBar query={text} onQuery={setText} placeholder="search titles, projects, branches" className="session-filters">
+            <FilterBar query={text} onQuery={setText} placeholder="search messages, titles, repos, branches" className="session-filters">
               {dayFilter && (
                 <button type="button" className="filter-chip" aria-pressed="true" onClick={() => setQuery({ from: null, to: null })}>
                   {dayFilter} ×
@@ -325,7 +477,10 @@ export function SessionsPage({ aiUsage }: { aiUsage: AiUsageEntry[] }) {
               <Select label="tool" value={query.tool} onChange={(value) => setQuery({ tool: value })} options={option(facets?.tools, "all")} />
               <Select label="machine" value={query.machine} onChange={(value) => setQuery({ machine: value })} options={option(facets?.machines, "all")} />
               <Select label="project" value={query.project} onChange={(value) => setQuery({ project: value })} options={option(facets?.projects, "all")} />
+              <Select label="repo" value={query.repo} onChange={(value) => setQuery({ repo: value })} options={option(facets?.repos, "all")} />
               <Select label="model" value={query.model} onChange={(value) => setQuery({ model: value })} options={option(facets?.models, "all")} />
+              <Select label="account" value={query.account} onChange={(value) => setQuery({ account: value })} options={option(facets?.accounts, "all")} />
+              <Select label="profile" value={query.profile} onChange={(value) => setQuery({ profile: value })} options={option(facets?.profiles, "all")} />
             </FilterBar>
           </div>
           {list.rows.length === 0 ? (
@@ -337,8 +492,8 @@ export function SessionsPage({ aiUsage }: { aiUsage: AiUsageEntry[] }) {
               <li className="session session-head" aria-hidden="true">
                 <span>time</span>
                 <span>session</span>
-                <span>project</span>
-                <span>tool</span>
+                <span>repo · branch</span>
+                <span>tool · account</span>
                 <span>model</span>
                 <span className="right">tokens</span>
                 <span className="right">cost</span>
@@ -356,8 +511,8 @@ export function SessionsPage({ aiUsage }: { aiUsage: AiUsageEntry[] }) {
             </ul>
           )}
           <div ref={more} className="log-more small muted">
-            {list.rows.length < list.total ? (list.loading ? "loading more…" : "scroll for more") : list.rows.length ? "that's all" : ""} · cost is computed from tokens × stored prices; ≠ marks sessions
-            where the tool reported a different amount (hover the cost to see it)
+            {list.rows.length < list.total ? (list.loading ? "loading more…" : "scroll for more") : list.rows.length ? "that's all" : ""} · cost is computed from tokens × stored prices; ~ marks an estimate
+            for a session whose tool reported no cost, ≠ one where the tool reported a different amount (hover the cost to see it)
           </div>
         </Panel>
       </div>

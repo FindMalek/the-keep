@@ -2766,7 +2766,7 @@ button.log-source {
 
 .session {
   display: grid;
-  grid-template-columns: 6ch minmax(0, 1fr) minmax(0, 120px) 9ch minmax(0, 150px) 7ch 9ch;
+  grid-template-columns: 6ch minmax(0, 1fr) minmax(0, 180px) minmax(0, 140px) minmax(0, 130px) 7ch 9ch;
   align-items: center;
   gap: var(--s-3);
   min-height: 40px;
@@ -2819,6 +2819,63 @@ button.log-source {
 
 .row-click {
   cursor: pointer;
+}
+
+.cell-button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cell-button:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+
+.trend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.trend-row {
+  display: grid;
+  grid-template-columns: minmax(0, 140px) 8ch minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-3);
+  font-family: var(--font-mono);
+  font-size: var(--t-12);
+  line-height: 24px;
+}
+
+.session-filters {
+  flex-wrap: wrap;
+}
+
+.session-filters > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.session-filters .filter-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.session-filters .filter-extra > * {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.session-filters select {
+  max-width: 100%;
 }
 
 .session-head-line {

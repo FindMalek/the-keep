@@ -40,11 +40,16 @@ export function parseClaudeSession(jsonl: string, machine: string, sidechain = f
   let directory: string | null = null;
   let branch: string | null = null;
   let title: string | null = null;
+  let effort: string | null = null;
+  let entrypoint: string | null = null;
   const costRuns = new Map<number, Json>();
 
   for (const l of lines) {
     directory ??= typeof l.cwd === "string" ? l.cwd : null;
     branch ??= typeof l.gitBranch === "string" && l.gitBranch ? l.gitBranch : null;
+    entrypoint ??= typeof l.entrypoint === "string" ? l.entrypoint : null;
+    // The last reply's effort: it can be changed mid-session.
+    if (typeof l.effort === "string" && (!l.isSidechain || sidechain)) effort = l.effort;
     if (l.type === "ai-title" && typeof l.aiTitle === "string") title = l.aiTitle;
     if (l.type === "cost-state" && typeof l.startTime === "number") costRuns.set(l.startTime, l);
 
@@ -128,6 +133,8 @@ export function parseClaudeSession(jsonl: string, machine: string, sidechain = f
       endedAt: Math.max(...stamps),
       costUsd: costRuns.size ? costUsd : null,
       models: [...models.values()],
+      effort,
+      entrypoint,
       ...(sidechain && sessionId ? { parentId: `claude-code:${machine}:${sessionId}` } : {}),
     },
     messages,

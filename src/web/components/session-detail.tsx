@@ -312,6 +312,7 @@ export function SessionDetail({ id }: { id: string }) {
   }
 
   const { session, summary, parent } = head;
+  const account = session.account ? (session.account.email ?? session.account.provider) : null;
   const pull = (to: string) => `keep-sessions pull '${session.id}' ${to}`;
   const seconds = Math.max(0, (Math.max(session.endedAt, ...summary.subagents.map((run) => run.endedAt)) - session.startedAt) / 1000);
   const changed = summary.files.filter((file) => file.edits > 0).length;
@@ -320,7 +321,7 @@ export function SessionDetail({ id }: { id: string }) {
     requestAnimationFrame(() => document.getElementById(`m-${seq}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   const tiles: Tile[] = [
-    { key: "cost", label: "cost", value: summary.priced ? usd(summary.costUsd) : "—", sub: session.costUsd !== null ? `tool said ${usd(session.costUsd)}` : "tokens × prices", target: "usage" },
+    { key: "cost", label: "cost", value: summary.priced ? usd(summary.costUsd) : "—", sub: session.costUsd ? `tool said ${usd(session.costUsd)}` : "estimate · tokens × prices", target: "usage" },
     { key: "tokens", label: "tokens", value: compact(summary.tokens), sub: "in + out + cache", target: "usage" },
     { key: "messages", label: "messages", value: String(summary.messageCount), sub: `${summary.replies.length} replies`, target: "conversation" },
     { key: "runs", label: "subagents", value: String(summary.subagents.length), sub: summary.subagents.length ? "in the totals" : "none", target: summary.subagents.length ? "runs" : "conversation" },
@@ -345,8 +346,22 @@ export function SessionDetail({ id }: { id: string }) {
                 ·{" "}
               </>
             )}
-            {baseName(session.directory)}
-            {session.branch && ` · ${session.branch}`} · {session.tool} · {session.machine} · {stamp(session.startedAt)}
+            {session.repo ?? baseName(session.directory)}
+            {session.branch && ` · ${session.branch}`}
+            {session.worktree && ` · worktree ${session.worktree}`} · {session.tool} · {session.machine} · {stamp(session.startedAt)}
+          </p>
+          <p className="small muted">
+            {[
+              account ? `account ${session.accountInferred ? "~" : ""}${account}` : "account not recorded",
+              session.account?.org,
+              session.account?.plan,
+              session.profile,
+              session.effort && `effort ${session.effort}`,
+              session.entrypoint,
+              session.rawPath && `original at ${session.rawPath.startsWith("/") ? "" : "~/"}${session.rawPath}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           <div className="commands" role="group" aria-label="continue this session elsewhere">
             <CommandButton title="open in claude code" hint="paste in a terminal" value={pull("claude")} />

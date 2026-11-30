@@ -26,7 +26,7 @@ CPU to containers, uptime to ad blocking, jobs you can run and a log of who logg
 | **activity** | Who's connected now, tailnet and lan devices, and a 7-day timeline with an hour-by-day heatmap, search, filter counts and sticky day headers. |
 | **media** | Now playing, the Navidrome library (recently added and most played, linked to the album) and unread Miniflux articles. |
 | **buckets** | Read-only Garage browser: folders, files, image thumbnails and previews for images, audio, video, pdf and text. |
-| **sessions** | Claude Code and OpenCode sessions: cost per day heatmap, cost by model computed from stored prices (cache included), usage limits, a filtered list and a readable conversation view with tool calls. |
+| **sessions** | Claude Code, OpenCode and omp sessions from every machine: cost per day heatmap, cost by model, account and profile computed from stored prices (cache included), a per-day chart by model or account, usage limits, a list filtered by tool, machine, repo, model, account or profile and searched by message text, and a readable conversation view with tool calls. |
 
 ## Design
 
@@ -180,6 +180,30 @@ Session costs come from per-model prices fetched daily from [models.dev](https:/
 `sessions.db` (a new row only when a price changes). To price a model it doesn't list, or override one, put
 `[{"provider": "anthropic", "model": "claude-x", "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}]`
 (USD per million tokens) in `DATA_DIR/prices.json`.
+A model neither source knows falls back to the short list in `BUILTIN` in
+[`src/sessions/prices.ts`](src/sessions/prices.ts); a model in none of the three stays unpriced. A cost marked `~` is
+an estimate: the tool reported none, so it is tokens × list price, which for a subscription session is what the same
+tokens would have cost on the API.
+
+Each machine runs `keep-sessions push` (`src/sessions/cli.ts`, installed on macOS by `src/sessions/install-macos.sh`)
+to send its sessions here. Besides messages and tool calls a session carries its repo (`owner/name` of `origin`),
+branch, worktree, changed files, effort, the path of the original file, a profile (`~/.dotfiles-profile`, or
+`company` for a company repo) and the account that paid. For Claude Code the account is recorded when the session
+starts, by this `SessionStart` hook, and joined to the session by id:
+
+```json
+{ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "bun ~/.local/share/keep-sessions/sync.js mark --data ~/.local/share/keep-sessions" }] }] } }
+```
+
+With a custom `KEEP_SESSIONS_DIR`, point both paths at it, or the hook writes its records where ingest never looks.
+The record also keeps the repo and worktree, since a ticket worktree is usually gone by the time an old session is
+read again; without one, a deleted `<repo>/.claude/worktrees/<name>` or `<repo>-<ticket>` directory is matched to the
+checkout still next to it.
+
+A session with no such record gets the account signed in when it was read, shown with a `~`. Other tools get the
+provider their messages name. `KEEP_SESSIONS_EXCLUDE` (comma-separated) keeps sessions whose directory or repo
+contains one of its values off the machine's store and out of every push. Cursor and Zed are not read: Zed keeps
+its threads as zstd blobs.
 
 Files the host side writes into `DATA_DIR` (all JSON): `jobs.json` and `activity.json` (agent), `actions.json`,
 `cleanup-runs.json`, `tidy.json`, and optionally `usage.json` (per-app space against limits) and

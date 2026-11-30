@@ -2,12 +2,14 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { parseClaudeSession } from "./claude-code";
+import { isExcluded, machineContext, parseExcludes, withContext, writeMark } from "./context";
 import { toClaudeJsonl, toHandoffMarkdown, toOpenCodeJson } from "./export";
+import { parseOmpSession } from "./omp";
 import { readOpenCode } from "./opencode";
 import { SessionStore } from "./store";
-import type { Conversation } from "./types";
+import type { Conversation, ParsedSession } from "./types";
 
 const [cmd, ...args] = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -16,9 +18,40 @@ const flag = (name: string): string | undefined => {
 };
 const dataDir = flag("data") ?? process.env.KEEP_SESSIONS_DIR ?? join(homedir(), ".local/share/keep-sessions");
 const machine = flag("machine") ?? hostname().split(".")[0]!;
-const excludes = (flag("exclude") ?? process.env.KEEP_SESSIONS_EXCLUDE ?? "").split(",").filter(Boolean);
-const skipped = (dir: string | null) => !!dir && excludes.some((e) => dir.includes(e));
+const excludes = parseExcludes(flag("exclude") ?? process.env.KEEP_SESSIONS_EXCLUDE);
+const skipped = (session: { directory: string | null; repo?: string | null }) => isExcluded(session, excludes);
+
+// Runs as a Claude Code SessionStart hook: silent, never fails, and stays off the database.
+if (cmd === "mark") {
+  try {
+    writeMark(await Bun.stdin.text(), dataDir);
+  } catch {
+    // a hook must not break the session it starts
+  }
+  process.exit(0);
+}
+
 const store = new SessionStore(dataDir);
+const context = machineContext(dataDir);
+const home = homedir();
+const fromHome = (path: string) => (path.startsWith(`${home}/`) ? relative(home, path) : path);
+/** Stored with its context and not grown since. */
+const upToDate = (id: string, path: string) => {
+  const known = store.endedAt(id);
+  return known !== null && store.hasContext(id) && known >= statSync(path).mtimeMs - 1000;
+};
+
+function keep(parsed: ParsedSession | null, path: string): boolean {
+  if (!parsed) return false;
+  const full = withContext(parsed, context, fromHome(path));
+  if (skipped(full.session)) {
+    // stored before the exclude or before its repo was known: never leave a sendable copy behind
+    store.remove(full.session.id);
+    return false;
+  }
+  store.upsert(full);
+  return true;
+}
 
 function safeDir(p: string): string[] {
   try {
@@ -30,6 +63,8 @@ function safeDir(p: string): string[] {
 
 function ingest(): void {
   let added = 0;
+  // An exclude added later must also catch sessions the freshness checks below would skip.
+  if (excludes.length) for (const id of store.matching((session) => skipped(session))) store.remove(id);
   const claudeRoot = flag("claude") ?? join(homedir(), ".claude/projects");
   for (const proj of safeDir(claudeRoot)) {
     const projectDir = join(claudeRoot, proj);
@@ -42,21 +77,24 @@ function ingest(): void {
       }
     }
     for (const { path, id, sidechain } of files) {
-      const known = store.endedAt(`claude-code:${machine}:${id}`);
-      if (known !== null && known >= statSync(path).mtimeMs - 1000) continue;
-      const parsed = parseClaudeSession(readFileSync(path, "utf8"), machine, sidechain);
-      if (!parsed || skipped(parsed.session.directory)) continue;
-      store.upsert(parsed);
-      added++;
+      if (upToDate(`claude-code:${machine}:${id}`, path)) continue;
+      if (keep(parseClaudeSession(readFileSync(path, "utf8"), machine, sidechain), path)) added++;
+    }
+  }
+  const ompRoot = flag("omp") ?? join(homedir(), ".omp/agent/sessions");
+  for (const proj of safeDir(ompRoot)) {
+    // <start time>_<session id>.jsonl
+    for (const n of safeDir(join(ompRoot, proj)).filter((n) => n.endsWith(".jsonl") && !n.startsWith("."))) {
+      const path = join(ompRoot, proj, n);
+      if (upToDate(`omp:${machine}:${n.slice(n.indexOf("_") + 1, -6)}`, path)) continue;
+      if (keep(parseOmpSession(readFileSync(path, "utf8"), machine), path)) added++;
     }
   }
   const ocDb = flag("opencode") ?? join(homedir(), ".local/share/opencode/opencode.db");
   try {
     for (const parsed of readOpenCode(ocDb, machine)) {
-      if (skipped(parsed.session.directory)) continue;
-      if ((store.endedAt(parsed.session.id) ?? 0) >= parsed.session.endedAt) continue;
-      store.upsert(parsed);
-      added++;
+      if (store.hasContext(parsed.session.id) && (store.endedAt(parsed.session.id) ?? 0) >= parsed.session.endedAt) continue;
+      if (keep(parsed, ocDb)) added++;
     }
   } catch (e) {
     console.error(`opencode: ${(e as Error).message}`);
@@ -110,10 +148,13 @@ const keepUrl = () => {
   return url.replace(/\/$/, "");
 };
 
-/** Sends sessions that are new or grew since the last push. Remembers what it sent in `pushed.json`. */
+/**
+ * Sends sessions that are new or grew since the last push. Remembers what it sent in `pushed-2.json`; the name changed
+ * when sessions gained account and repo, so everything is sent once more with them.
+ */
 async function push(): Promise<void> {
   const url = keepUrl();
-  const markerPath = join(dataDir, "pushed.json");
+  const markerPath = join(dataDir, "pushed-2.json");
   let pushed: Record<string, number> = {};
   try {
     pushed = JSON.parse(readFileSync(markerPath, "utf8"));
@@ -124,6 +165,8 @@ async function push(): Promise<void> {
   for (const row of store.index()) {
     if ((pushed[row.id] ?? 0) >= row.endedAt) continue;
     const parsed = store.get(row.id)!;
+    // checked again with the repo resolved now: a row stored by an older client has none
+    if (skipped(parsed.session) || skipped({ directory: parsed.session.directory, repo: context.git(parsed.session.directory).repo })) continue;
     const res = await fetch(`${url}/api/sessions`, {
       method: "POST",
       headers: { "x-keep-action": "1", "content-type": "application/json" },
@@ -163,7 +206,7 @@ if (cmd === "ingest") ingest();
 else if (cmd === "list") {
   for (const s of store.list({ limit: Number(flag("limit") ?? 20) }))
     console.log(
-      `${s.id}  ${new Date(s.startedAt).toISOString().slice(0, 16)}  ${String(s.messageCount).padStart(4)} msgs  ${(s.tokensIn + s.tokensOut + s.cacheRead + s.cacheWrite).toLocaleString()} tok  ${s.costUsd == null ? "-" : `$${s.costUsd.toFixed(2)}`}  ${s.title ?? ""}`,
+      `${s.id}  ${new Date(s.startedAt).toISOString().slice(0, 16)}  ${String(s.messageCount).padStart(4)} msgs  ${(s.tokensIn + s.tokensOut + s.cacheRead + s.cacheWrite).toLocaleString()} tok  ${s.costUsd == null ? "-" : `$${s.costUsd.toFixed(2)}`}  ${s.account ?? "-"}  ${s.title ?? ""}`,
     );
 } else if (cmd === "export") exportTo(need(args[0]), args[1]);
 else if (cmd === "push") {
@@ -171,6 +214,6 @@ else if (cmd === "push") {
   await push();
 } else if (cmd === "pull") await pull(args[0], args[1]);
 else {
-  console.error("usage: keep-sessions ingest|list|push|export <id> claude|opencode|markdown|pull <id> claude|opencode|markdown [--url ...] [--data dir] [--machine name] [--exclude a,b]");
+  console.error("usage: keep-sessions ingest|list|push|mark|export <id> claude|opencode|markdown|pull <id> claude|opencode|markdown [--url ...] [--data dir] [--machine name] [--exclude a,b]");
   process.exit(1);
 }
