@@ -167,13 +167,15 @@ async function push(): Promise<void> {
     const parsed = store.get(row.id)!;
     // checked again with the repo resolved now: a row stored by an older client has none
     if (skipped(parsed.session) || skipped({ directory: parsed.session.directory, repo: context.git(parsed.session.directory).repo })) continue;
-    const res = await fetch(`${url}/api/sessions`, {
-      method: "POST",
-      headers: { "x-keep-action": "1", "content-type": "application/json" },
-      body: JSON.stringify(parsed),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!res.ok) {
+    // One slow or failed upload must not stop the rest; it is retried on the next run.
+    let res: { status: number; body: string };
+    try {
+      res = await request(`${url}/api/sessions`, JSON.stringify(parsed));
+    } catch (error) {
+      console.error(`push ${row.id}: ${(error as Error).message}`);
+      continue;
+    }
+    if (res.status < 200 || res.status >= 300) {
       console.error(`push ${row.id}: ${res.status}`);
       continue;
     }
@@ -184,13 +186,47 @@ async function push(): Promise<void> {
   console.log(`pushed ${sent} sessions`);
 }
 
+/** Big sessions are several MB, so uploads get minutes, not seconds. */
+const REQUEST_TIMEOUT_S = 300;
+
+/**
+ * GET, or POST with a body. `KEEP_SESSIONS_SOCKS_PROXY` (a local `host:port`) sends it through curl's SOCKS5
+ * instead, for machines that reach the tailnet only through a userspace proxy.
+ */
+async function request(url: string, body?: string): Promise<{ status: number; body: string }> {
+  const proxy = process.env.KEEP_SESSIONS_SOCKS_PROXY;
+  if (!proxy) {
+    const response = await fetch(url, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "x-keep-action": "1", "content-type": "application/json" },
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000),
+    });
+    return { status: response.status, body: await response.text() };
+  }
+  if (!/^(localhost|127\.0\.0\.1):\d{1,5}$/.test(proxy)) throw new Error("KEEP_SESSIONS_SOCKS_PROXY must be a local host:port");
+  const args = ["curl", "--silent", "--show-error", "--compressed", "--socks5-hostname", proxy, "--connect-timeout", "10", "--max-time", String(REQUEST_TIMEOUT_S),
+    "--header", "x-keep-action: 1", "--header", "content-type: application/json", "--write-out", "\n%{http_code}"];
+  if (body !== undefined) args.push("--data-binary", "@-");
+  args.push(url);
+  const child = Bun.spawn(args, { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  if (body !== undefined) child.stdin.write(body);
+  child.stdin.end();
+  const [exit, output, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  if (exit !== 0) throw new Error(`curl via ${proxy} failed (${exit}): ${stderr.trim()}`);
+  const match = /\n(\d{3})$/.exec(output);
+  if (!match) throw new Error("no status from curl");
+  return { status: Number(match[1]), body: output.slice(0, match.index) };
+}
+
 async function pull(id: string | undefined, target: string | undefined): Promise<void> {
-  const res = await fetch(`${keepUrl()}/api/session?id=${encodeURIComponent(id ?? "")}`, { headers: { "x-keep-action": "1" }, signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) {
+  const res = await request(`${keepUrl()}/api/session?id=${encodeURIComponent(id ?? "")}`);
+  if (res.status !== 200) {
     console.error(`pull: ${res.status}`);
     process.exit(1);
   }
-  exportTo((await res.json()) as Conversation, target);
+  exportTo(JSON.parse(res.body) as Conversation, target);
 }
 
 function need(id: string | undefined) {
