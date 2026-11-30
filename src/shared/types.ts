@@ -633,7 +633,7 @@ export interface ModelPrice {
   reasoning: number | null;
   /** Higher rates once the prompt passes `above` tokens (long-context pricing), lowest threshold first. */
   tiers: PriceTier[];
-  source: "models.dev" | "manual";
+  source: "models.dev" | "manual" | "builtin";
   validFrom: number;
 }
 
@@ -656,6 +656,14 @@ export interface SessionListRow {
   /** What the tool itself reported, for comparison. */
   reportedUsd: number | null;
   unpriced: number;
+  /** The tool reported no cost of its own, so `costUsd` is list price × tokens (what a subscription session would cost on the API). */
+  costEstimated: boolean;
+  /** The account's email, or its provider when there is none. */
+  account: string | null;
+  accountInferred: boolean;
+  plan: string | null;
+  profile: string | null;
+  repo: string | null;
   models: string[];
   /** Subagent runs grouped under this conversation; their tokens and cost are included above. */
   subagents: number;
@@ -667,6 +675,8 @@ export interface UsageDay {
   day: string;
   tool: string;
   model: string;
+  account: string | null;
+  profile: string | null;
   tokensIn: number;
   tokensOut: number;
   cacheRead: number;
@@ -689,4 +699,7 @@ export interface SessionFacets {
   machines: string[];
   projects: string[];
   models: string[];
+  accounts: string[];
+  profiles: string[];
+  repos: string[];
 }

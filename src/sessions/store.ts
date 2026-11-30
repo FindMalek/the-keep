@@ -28,6 +28,11 @@ export interface SessionFilter {
   /** Last path segment of the working directory. */
   project?: string | null;
   model?: string | null;
+  /** The account's email, or its provider when it has none. */
+  account?: string | null;
+  profile?: string | null;
+  repo?: string | null;
+  /** Matches title, directory, branch, repo, and the text of messages (subagent runs included). */
   q?: string | null;
   /** Unix ms, on `started_at`. */
   from?: number | null;
@@ -45,6 +50,14 @@ interface TokenRow {
   cache_read: number;
   cache_write: number;
   at: number;
+  account: string | null;
+  profile: string | null;
+}
+
+/** An FTS5 query that matches every word of `q` as a prefix; null when it has no words. */
+function ftsQuery(q: string): string | null {
+  const words = q.match(/[\p{L}\p{N}_]+/gu);
+  return words ? words.map((word) => `"${word}"*`).join(" ") : null;
 }
 
 /** Sessions live in their own SQLite file next to the dashboard's history DB. */
@@ -68,6 +81,13 @@ export class SessionStore {
       model TEXT, provider TEXT, tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL,
       tokens_reasoning INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
       cost_usd REAL, latency_ms INTEGER, at INTEGER NOT NULL, PRIMARY KEY (session_id, seq)) WITHOUT ROWID`);
+    // Added after the first release; ALTER keeps the rows an older build wrote, with these null.
+    const columns = new Set((this.db.query("PRAGMA table_info(sessions)").all() as { name: string }[]).map((column) => column.name));
+    for (const column of ["account", "account_key", "profile", "repo", "extra"]) {
+      if (!columns.has(column)) this.db.run(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`);
+    }
+    // One row per session, keyed by the session's rowid: its messages' text.
+    this.db.run("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text)");
     this.db.run("CREATE INDEX IF NOT EXISTS messages_at ON messages (at)");
     this.db.run("CREATE INDEX IF NOT EXISTS sessions_started ON sessions (started_at DESC)");
     // No foreign key: a parent is deleted and re-inserted on every upsert, and its runs must stay attached.
@@ -76,14 +96,23 @@ export class SessionStore {
     this.db.run("PRAGMA foreign_keys = ON");
     this.prices = new PriceBook(this.db, `${dataDir}/prices.json`);
     // Sessions stored before links existed get linked once.
-    if ((this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version < 1) {
+    const version = (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    if (version < 1) {
       this.db.transaction(() => {
         for (const id of this.db.query("SELECT id FROM sessions WHERE native_id LIKE 'agent:%'").all() as { id: string }[]) {
           const row = this.get(id.id);
           if (row) this.linkChild(row);
         }
       })();
-      this.db.run("PRAGMA user_version = 1");
+    }
+    if (version < 2) {
+      this.db.transaction(() => {
+        this.db.run("DELETE FROM messages_fts");
+        this.db.run(
+          "INSERT INTO messages_fts (rowid, text) SELECT s.rowid, group_concat(m.text, char(10)) FROM sessions s JOIN messages m ON m.session_id = s.id GROUP BY s.id",
+        );
+      })();
+      this.db.run("PRAGMA user_version = 2");
     }
   }
 
@@ -139,10 +168,19 @@ export class SessionStore {
   /** Idempotent: a session that was already stored is replaced, so a growing live session just updates. */
   upsert({ session: s, messages }: ParsedSession): void {
     this.db.transaction(() => {
+      const old = this.db.query("SELECT rowid FROM sessions WHERE id = ?").get(s.id) as { rowid: number } | null;
+      if (old) this.db.run("DELETE FROM messages_fts WHERE rowid = ?", [old.rowid]);
       this.db.run("DELETE FROM sessions WHERE id = ?", [s.id]);
-      this.db.run("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
-        s.id, s.tool, s.machine, s.nativeId, s.directory ?? null, s.branch ?? null, s.title ?? null, s.startedAt, s.endedAt, s.costUsd ?? null, JSON.stringify(s.models),
-      ]);
+      const extra = { accountInferred: s.accountInferred, worktree: s.worktree, filesChanged: s.filesChanged, effort: s.effort, entrypoint: s.entrypoint, rawPath: s.rawPath };
+      const { lastInsertRowid } = this.db.run(
+        `INSERT INTO sessions (id, tool, machine, native_id, directory, branch, title, started_at, ended_at, cost_usd, models, account, account_key, profile, repo, extra)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          s.id, s.tool, s.machine, s.nativeId, s.directory ?? null, s.branch ?? null, s.title ?? null, s.startedAt, s.endedAt, s.costUsd ?? null, JSON.stringify(s.models),
+          s.account ? JSON.stringify(s.account) : null, s.account ? (s.account.email ?? s.account.provider) : null, s.profile ?? null, s.repo ?? null, JSON.stringify(extra),
+        ],
+      );
+      this.db.run("INSERT INTO messages_fts (rowid, text) VALUES (?, ?)", [lastInsertRowid, messages.map((m) => m.text).join("\n")]);
       const ins = this.db.prepare("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
       for (const m of messages) {
         ins.run(s.id, m.seq, m.role, m.text, m.reasoning ?? null, JSON.stringify(m.toolCalls), m.model ?? null, m.provider ?? null, m.tokensIn ?? 0, m.tokensOut ?? 0, m.tokensReasoning ?? 0, m.cacheRead ?? 0, m.cacheWrite ?? 0, m.costUsd ?? null, m.latencyMs ?? null, m.at ?? 0);
@@ -158,6 +196,11 @@ export class SessionStore {
   /** Every session id with its last activity, without the cost work `list` does. */
   index(): { id: string; endedAt: number }[] {
     return this.db.query("SELECT id, ended_at AS endedAt FROM sessions ORDER BY started_at DESC").all() as { id: string; endedAt: number }[];
+  }
+
+  /** False for a session stored before account and repo were recorded, so `ingest` reads it again. */
+  hasContext(id: string): boolean {
+    return !!this.db.query("SELECT 1 FROM sessions WHERE id = ? AND extra IS NOT NULL").get(id);
   }
 
   endedAt(id: string): number | null {
@@ -177,7 +220,17 @@ export class SessionStore {
     if (filter.model)
       clauses.push("EXISTS (SELECT 1 FROM messages x WHERE (x.session_id = s.id OR x.session_id IN (SELECT child_id FROM links WHERE parent_id = s.id)) AND x.model = ?)") &&
         args.push(filter.model);
-    if (filter.q) clauses.push("(s.title LIKE ? OR s.directory LIKE ? OR s.branch LIKE ?)") && args.push(...Array(3).fill(`%${filter.q}%`));
+    if (filter.account) clauses.push("s.account_key = ?") && args.push(filter.account);
+    if (filter.profile) clauses.push("s.profile = ?") && args.push(filter.profile);
+    if (filter.repo) clauses.push("s.repo = ?") && args.push(filter.repo);
+    if (filter.q) {
+      const names = ["s.title LIKE ?", "s.directory LIKE ?", "s.branch LIKE ?", "s.repo LIKE ?"];
+      const match = ftsQuery(filter.q);
+      const hits = "SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?";
+      const text = match ? [`s.rowid IN (${hits})`, `s.id IN (SELECT l.parent_id FROM links l JOIN sessions c ON c.id = l.child_id WHERE c.rowid IN (${hits}))`] : [];
+      clauses.push(`(${[...names, ...text].join(" OR ")})`);
+      args.push(...names.map(() => `%${filter.q}%`), ...text.map(() => match!));
+    }
     if (filter.from) clauses.push("s.started_at >= ?") && args.push(filter.from);
     if (filter.to) clauses.push("s.started_at < ?") && args.push(filter.to);
     return { sql: `WHERE ${clauses.join(" AND ")}`, args };
@@ -212,6 +265,12 @@ export class SessionStore {
         tokensIn: sum("tin"), tokensOut: sum("tout"), cacheRead: sum("cr"), cacheWrite: sum("cw"),
         costUsd: parts.some((c) => c.priced) ? parts.reduce((total, c) => total + c.usd, 0) : null,
         reportedUsd: r.cost_usd,
+        costEstimated: parts.some((c) => c.priced) && !(r.cost_usd > 0),
+        account: r.account_key,
+        accountInferred: !!r.extra && JSON.parse(r.extra).accountInferred === true,
+        plan: r.account ? (JSON.parse(r.account).plan ?? null) : null,
+        profile: r.profile,
+        repo: r.repo,
         unpriced: parts.reduce((total, c) => total + c.unpriced, 0),
         models: [...new Set(parts.flatMap((c) => [...c.models]))],
         subagents: runs.length,
@@ -227,7 +286,8 @@ export class SessionStore {
 
   private tokenRows(where: string, args: (string | number)[]): TokenRow[] {
     return this.db
-      .query(`SELECT m.session_id, s.tool, m.model, m.provider, m.tokens_in, m.tokens_out, m.tokens_reasoning, m.cache_read, m.cache_write, m.at
+      .query(`SELECT m.session_id, s.tool, m.model, m.provider, m.tokens_in, m.tokens_out, m.tokens_reasoning, m.cache_read, m.cache_write, m.at,
+                s.account_key AS account, s.profile
               FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.role = 'assistant' AND ${where}`)
       .all(...args) as TokenRow[];
   }
@@ -262,6 +322,9 @@ export class SessionStore {
       machines: column("SELECT DISTINCT machine AS v FROM sessions ORDER BY v"),
       projects: [...projects].sort(),
       models: column("SELECT DISTINCT model AS v FROM messages WHERE role = 'assistant' AND model IS NOT NULL AND model != '<synthetic>' ORDER BY v"),
+      accounts: column("SELECT DISTINCT account_key AS v FROM sessions ORDER BY v"),
+      profiles: column("SELECT DISTINCT profile AS v FROM sessions ORDER BY v"),
+      repos: column("SELECT DISTINCT repo AS v FROM sessions ORDER BY v"),
     };
   }
 
@@ -403,15 +466,15 @@ export class SessionStore {
     return summary;
   }
 
-  /** Tokens (cache included) and computed cost per day, tool and model. `tzMinutes` shifts days to the viewer's clock. */
+  /** Tokens (cache included) and computed cost per day, tool, model, account and profile. `tzMinutes` shifts days to the viewer's clock. */
   usageByDay(sinceMs: number, tzMinutes = 0): UsageDay[] {
     const days = new Map<string, UsageDay & { ids: Set<string> }>();
     for (const row of this.tokenRows("m.at >= ?", [sinceMs])) {
       const model = row.model ?? "?";
       if (model === "<synthetic>") continue;
       const day = new Date(row.at - tzMinutes * 60_000).toISOString().slice(0, 10);
-      const name = `${day} ${row.tool} ${model}`;
-      const entry = days.get(name) ?? { day, tool: row.tool, model, tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, unpriced: 0, sessions: 0, ids: new Set<string>() };
+      const name = `${day} ${row.tool} ${model} ${row.account} ${row.profile}`;
+      const entry = days.get(name) ?? { day, tool: row.tool, model, account: row.account, profile: row.profile, tokensIn: 0, tokensOut: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, unpriced: 0, sessions: 0, ids: new Set<string>() };
       entry.tokensIn += row.tokens_in;
       entry.tokensOut += row.tokens_out;
       entry.cacheRead += row.cache_read;
@@ -436,5 +499,6 @@ function rowToSession(r: any): Session {
   return {
     id: r.id, nativeId: r.native_id, tool: r.tool, machine: r.machine, directory: r.directory, branch: r.branch, title: r.title,
     startedAt: r.started_at, endedAt: r.ended_at, costUsd: r.cost_usd, models: JSON.parse(r.models),
+    account: r.account ? JSON.parse(r.account) : null, profile: r.profile, repo: r.repo, ...(r.extra ? JSON.parse(r.extra) : {}),
   };
 }

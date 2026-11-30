@@ -10,6 +10,25 @@ const FIRST_PARTY = ["anthropic", "openai", "google", "azure", "opencode", "open
 /** OpenCode reports reasoning tokens apart from output; Claude Code counts them inside output. */
 const REASONING_SEPARATE: Record<string, boolean> = { opencode: true };
 
+/**
+ * List prices in USD per million tokens `[input, output]`, by model id prefix, for models that models.dev and
+ * `prices.json` don't know. Cache read is 10% of input and cache write 125%.
+ */
+export const BUILTIN: Record<string, [number, number]> = {
+  "claude-fable-5": [10, 50],
+  "claude-opus-5": [4, 20],
+  "claude-sonnet-5": [2, 10],
+  "claude-haiku-5": [0.8, 4],
+};
+
+export function builtinPrice(model: string): ModelPrice[] | null {
+  const normalized = normalizeModel(model);
+  const prefix = Object.keys(BUILTIN).find((name) => normalized === name || normalized.startsWith(`${name}-`));
+  if (!prefix) return null;
+  const [input, output] = BUILTIN[prefix]!;
+  return [{ provider: "anthropic", model: prefix, input, output, cacheRead: input * 0.1, cacheWrite: input * 1.25, reasoning: null, tiers: [], source: "builtin", validFrom: 0 }];
+}
+
 export interface Tokens {
   tokensIn: number;
   tokensOut: number;
@@ -211,7 +230,7 @@ export class PriceBook {
   resolve(provider: string | null, model: string | null): ModelPrice[] | null {
     if (!model) return null;
     const name = key(provider ?? "", model);
-    if (!this.resolved.has(name)) this.resolved.set(name, matchPrice(this.prices, provider, model));
+    if (!this.resolved.has(name)) this.resolved.set(name, matchPrice(this.prices, provider, model) ?? builtinPrice(model));
     return this.resolved.get(name) ?? null;
   }
 

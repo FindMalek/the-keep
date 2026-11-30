@@ -1,4 +1,15 @@
-export type Tool = "claude-code" | "opencode";
+export type Tool = "claude-code" | "opencode" | "omp";
+
+/** Who paid: a Claude subscription or company seat, or the provider a key belongs to. */
+export interface SessionAccount {
+  provider: string;
+  email: string | null;
+  org: string | null;
+  orgId: string | null;
+  plan: string | null;
+}
+
+export type Profile = "company" | "personal";
 
 export interface ToolCall {
   name: string;
@@ -50,6 +61,21 @@ export interface Session {
   models: SessionModelUsage[];
   /** Set on a Claude Code subagent run: the id of the conversation that spawned it. */
   parentId?: string | null;
+  account?: SessionAccount | null;
+  /** The account was not recorded when the session started; it is the one signed in when the session was read. */
+  accountInferred?: boolean;
+  profile?: Profile | null;
+  /** `owner/name` of the origin remote. */
+  repo?: string | null;
+  /** The checkout's folder name when it is a linked git worktree. */
+  worktree?: string | null;
+  /** Paths the session edited or wrote, relative to the repo when inside it. */
+  filesChanged?: string[];
+  effort?: string | null;
+  /** How the tool was started, e.g. `cli` or `claude-desktop`. */
+  entrypoint?: string | null;
+  /** The source file on the machine that pushed it, relative to its home directory. */
+  rawPath?: string | null;
 }
 
 export interface ParsedSession {

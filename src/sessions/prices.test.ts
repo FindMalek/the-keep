@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import type { ModelPrice } from "../shared/types";
-import { matchPrice, messageCost, normalizeModel, parseCatalog, PriceBook, priceAt } from "./prices";
+import { builtinPrice, matchPrice, messageCost, normalizeModel, parseCatalog, PriceBook, priceAt } from "./prices";
 
 const price = (overrides: Partial<ModelPrice> = {}): ModelPrice => ({
   provider: "anthropic",
@@ -19,6 +19,14 @@ const price = (overrides: Partial<ModelPrice> = {}): ModelPrice => ({
 const tokens = { tokensIn: 1_000_000, tokensOut: 1_000_000, tokensReasoning: 0, cacheRead: 1_000_000, cacheWrite: 1_000_000 };
 
 describe("prices", () => {
+  test("a model no catalog knows is priced from the built-in list by id prefix, and never guessed", () => {
+    const book = new PriceBook(new Database(":memory:"), null);
+    const message = { ...tokens, provider: "openrouter", model: "anthropic/claude-opus-5.5", at: 1 };
+    expect(book.cost(message, "claude-code")).toBeCloseTo(4 + 20 + 0.4 + 5);
+    expect(builtinPrice("claude-opus-50")).toBeNull();
+    expect(book.cost({ ...message, model: "mystery-1" }, "claude-code")).toBeNull();
+  });
+
   test("cost counts input, output and both cache directions", () => {
     expect(messageCost(price(), tokens, "claude-code")).toBeCloseTo(3 + 15 + 0.3 + 3.75);
   });

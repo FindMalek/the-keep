@@ -10,6 +10,9 @@ export interface SessionQuery {
   machine: string;
   project: string;
   model: string;
+  account: string;
+  profile: string;
+  repo: string;
   q: string;
   from: number | null;
   to: number | null;
@@ -17,7 +20,7 @@ export interface SessionQuery {
 
 function url(query: SessionQuery, offset: number): string {
   const params = new URLSearchParams({ limit: String(PAGE), offset: String(offset), tz: String(new Date().getTimezoneOffset()) });
-  for (const key of ["tool", "machine", "project", "model", "q"] as const) if (query[key]) params.set(key, query[key]);
+  for (const key of ["tool", "machine", "project", "model", "account", "profile", "repo", "q"] as const) if (query[key]) params.set(key, query[key]);
   if (query.from) params.set("from", String(query.from));
   if (query.to) params.set("to", String(query.to));
   return `/api/sessions?${params}`;
