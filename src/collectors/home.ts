@@ -8,14 +8,14 @@ const ADGUARD = "http://adguard:80";
 const MINIFLUX = "http://miniflux:8080";
 const TIMEOUT = 6000;
 
-type Secrets = Record<string, string>;
+export type Secrets = Record<string, string>;
 
-async function secrets(path: string): Promise<Secrets> {
+export async function secrets(path: string): Promise<Secrets> {
   const text = (await readText(path)) ?? "";
   return Object.fromEntries(text.split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 }
 
-async function json<T>(url: string, headers: Record<string, string> = {}, init: RequestInit = {}): Promise<{ body: T; headers: Headers }> {
+export async function json<T>(url: string, headers: Record<string, string> = {}, init: RequestInit = {}): Promise<{ body: T; headers: Headers }> {
   const response = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) }, signal: AbortSignal.timeout(TIMEOUT) });
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return { body: (await response.json()) as T, headers: response.headers };

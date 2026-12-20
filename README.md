@@ -24,7 +24,7 @@ CPU to containers, uptime to ad blocking, jobs you can run and a log of who logg
 | **jobs** | Scheduled host jobs; open one to read its last and previous run straight from the journal, run it now, or jump to its logs. Server buttons (tidy, switches, reboot) and recent actions with who asked, how long it took and what it printed. |
 | **logs** | The host journal: grep, time range, priority, unit, source and boot filters in the URL, a dithered volume chart you can click into, infinite scroll and live tail. |
 | **activity** | Who's connected now, tailnet and lan devices, and a 7-day timeline with an hour-by-day heatmap, search, filter counts and sticky day headers. |
-| **media** | Now playing, the Navidrome library (recently added and most played, linked to the album) and unread Miniflux articles. |
+| **media** | Now playing (Navidrome and Jellyfin, with progress and direct play or transcode), Jellyfin's library and recently added, Sonarr's next 7 days, Radarr's films, the Sonarr/Radarr download queue with qBittorrent speeds and free space on the media disk (orange under 20%, red under 10%), the Navidrome library (recently added and most played, linked to the album) and unread Miniflux articles. |
 | **buckets** | Read-only Garage browser: folders, files, image thumbnails and previews for images, audio, video, pdf and text. |
 | **sessions** | Claude Code, OpenCode and omp sessions from every machine: cost per day heatmap, cost by model, account and profile computed from stored prices (cache included), a per-day chart by model or account, usage limits, a list filtered by tool, machine, repo, model, account or profile and searched by message text, and a readable conversation view with tool calls. |
 
@@ -40,7 +40,7 @@ limit. Theme follows the OS, or pick one in the status bar (phone: under *more*)
 
 ```
 browser ──SSE 1 s──▶ Bun server (container) ──reads──▶ host /proc, /sys, docker (read-only socket proxy)
-                          │                         ──calls──▶ Garage, Dokploy, Kuma, AdGuard, Navidrome, Miniflux
+                          │                         ──calls──▶ Garage, Dokploy, Kuma, AdGuard, Navidrome, Miniflux, Jellyfin, *arr
                           │                         ──reads──▶ Speedtest Tracker's SQLite (ro)
                           └── /data (rw) ◀──writes── host/keep-agent  (jobs.json, activity.json, actions)
 ```
@@ -164,7 +164,7 @@ it). The reference setup is Dokploy + Traefik with a Tailscale-only route.
 | `GARAGE_ADMIN_URL` | — | `http://garage:3903`; admin token read from `GARAGE_CONFIG` |
 | `DOKPLOY_URL`, `DOKPLOY_PUBLIC_URL` | — | Dokploy API (key from `DOKPLOY_ENV`) and the link base for services |
 | `KUMA_URL` | — | Uptime Kuma, read via `/metrics` with the API key in `KUMA_KEY` |
-| `KUMA_PUBLIC_URL`, `NAVIDROME_PUBLIC_URL`, `MINIFLUX_PUBLIC_URL`, `SPEEDTEST_PUBLIC_URL`, `DOZZLE_PUBLIC_URL` | — | where the boxes' links go |
+| `KUMA_PUBLIC_URL`, `NAVIDROME_PUBLIC_URL`, `MINIFLUX_PUBLIC_URL`, `SPEEDTEST_PUBLIC_URL`, `DOZZLE_PUBLIC_URL`, `JELLYFIN_PUBLIC_URL`, `SONARR_PUBLIC_URL`, `RADARR_PUBLIC_URL`, `QBITTORRENT_PUBLIC_URL` | — | where the boxes' links go |
 | `BACKUP_MOUNTS` | `backup` | mount labels from `MOUNTS` that hold backups: shown apart, left out of the usable total |
 | `JOURNAL_DIR` | `/host/journal` | the host's `/var/log/journal`, mounted read-only, for the logs page and job run logs; empty reads the local journal |
 | `JOURNALCTL` | `journalctl` | command used to read it |
@@ -174,7 +174,7 @@ it). The reference setup is Dokploy + Traefik with a Tailscale-only route.
 | `SPEEDTEST_DB` | `/host/speedtest/database.sqlite` | Speedtest Tracker's database, mounted read-only |
 | `KEEP_GATE` | — | the secret your VPN route sends as `X-Keep-Gate`; unset, the API is open to whatever reaches the port |
 | `DOCKER_HOST` | — | `tcp://docker-proxy:2375`; without it, `DOCKER_SOCKET` (`/var/run/docker.sock`) |
-| `DATA_DIR` | `/data` | history DB, files from the host agent, `integrations.env` (Navidrome / AdGuard / Miniflux credentials) |
+| `DATA_DIR` | `/data` | history DB, files from the host agent, `integrations.env` (Navidrome / AdGuard / Miniflux credentials; `JELLYFIN_API_KEY`, `SONARR_API_KEY`, `RADARR_API_KEY`, `QBITTORRENT_USER` / `QBITTORRENT_PASS` for the media stack, reached as `jellyfin:8096`, `sonarr:8989`, `radarr:7878`, `qbittorrent:8080`) |
 
 Session costs come from per-model prices fetched daily from [models.dev](https://models.dev/api.json) into
 `sessions.db` (a new row only when a price changes). To price a model it doesn't list, or override one, put
