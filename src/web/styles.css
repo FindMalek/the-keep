@@ -1692,6 +1692,25 @@ a.album:hover .album-title {
   color: var(--muted);
 }
 
+.queue-item,
+.watching {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.queue-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-3);
+  align-items: center;
+}
+
+.box-foot .queue-progress {
+  margin-bottom: var(--s-1);
+}
+
 
 /* ---------- filter bar ---------- */
 

@@ -24,6 +24,7 @@ import { createGarageS3 } from "./collectors/garage-s3";
 import { apiRoutes, PAGE_PATHS } from "./routes";
 import { createKumaCollector } from "./collectors/kuma";
 import { createHomeCollector } from "./collectors/home";
+import { createVideoCollector, emptyVideo } from "./collectors/video";
 import { ViewerLog } from "./lib/viewers";
 import { readText } from "./lib/host";
 import { collectN8n, requestN8nRun } from "./collectors/n8n";
@@ -61,7 +62,7 @@ const collectApps = createAppsCollector(
 
 const SECOND = 1000;
 
-const slow: Pick<Snapshot, "mounts" | "containers" | "garage" | "services" | "apps" | "jobs" | "uptime" | "usage" | "home" | "smart" | "journal"> & {
+const slow: Pick<Snapshot, "mounts" | "containers" | "garage" | "services" | "apps" | "jobs" | "uptime" | "usage" | "home" | "video" | "smart" | "journal"> & {
   publicIp: string | null;
   dnsIp: string | null;
 } = {
@@ -81,6 +82,7 @@ const slow: Pick<Snapshot, "mounts" | "containers" | "garage" | "services" | "ap
     internet: { latest: null, history: [] },
     reading: { reachable: false, unread: 0, feeds: 0, latest: [] },
   },
+  video: emptyVideo,
   publicIp: null,
   dnsIp: null,
 };
@@ -114,6 +116,10 @@ every(15 * SECOND, async () => {
 const collectHome = createHomeCollector(config.dataDir, process.env.SPEEDTEST_DB ?? "/host/speedtest/database.sqlite");
 every(15 * SECOND, async () => {
   slow.home = await collectHome();
+});
+const collectVideo = createVideoCollector(config.dataDir);
+every(15 * SECOND, async () => {
+  slow.video = await collectVideo();
 });
 
 const viewers = new ViewerLog();
@@ -168,6 +174,7 @@ async function tick(): Promise<void> {
     uptime: slow.uptime,
     usage: slow.usage,
     home: slow.home,
+    video: slow.video,
   };
 
   const points: Points = { cpu: cpu.usage, mem: memory.used / (memory.total || 1) };

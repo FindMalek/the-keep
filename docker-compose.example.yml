@@ -16,6 +16,10 @@ services:
       KUMA_PUBLIC_URL: "https://kuma.example.com"
       NAVIDROME_PUBLIC_URL: "https://music.example.com"
       MINIFLUX_PUBLIC_URL: "https://rss.example.com"
+      JELLYFIN_PUBLIC_URL: "https://tv.example.com"
+      SONARR_PUBLIC_URL: "https://sonarr.example.com"
+      RADARR_PUBLIC_URL: "https://radarr.example.com"
+      QBITTORRENT_PUBLIC_URL: "https://torrent.example.com"
       SPEEDTEST_PUBLIC_URL: "https://speed.example.com"
       DOZZLE_PUBLIC_URL: "https://logs.example.com"
       # Mount labels (from MOUNTS) that hold backups: shown apart and left out of the usable total.

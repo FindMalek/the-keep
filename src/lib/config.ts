@@ -30,7 +30,7 @@ export interface Config {
   dataDir: string;
   kumaUrl: string | null;
   kumaKeyPath: string;
-  links: { kuma: string | null; navidrome: string | null; miniflux: string | null; speedtest: string | null; dozzle: string | null };
+  links: { kuma: string | null; navidrome: string | null; miniflux: string | null; speedtest: string | null; dozzle: string | null; jellyfin: string | null; sonarr: string | null; radarr: string | null; qbittorrent: string | null };
   /** Mount labels that hold backups: shown apart, never counted as usable space. */
   backupMounts: string[];
   /** argv prefix for journalctl, and the host journal mounted into the container (empty reads the local one). */
@@ -83,6 +83,10 @@ export function loadConfig(): Config {
       miniflux: process.env.MINIFLUX_PUBLIC_URL ?? null,
       speedtest: process.env.SPEEDTEST_PUBLIC_URL ?? null,
       dozzle: process.env.DOZZLE_PUBLIC_URL ?? null,
+      jellyfin: process.env.JELLYFIN_PUBLIC_URL ?? null,
+      sonarr: process.env.SONARR_PUBLIC_URL ?? null,
+      radarr: process.env.RADARR_PUBLIC_URL ?? null,
+      qbittorrent: process.env.QBITTORRENT_PUBLIC_URL ?? null,
     },
     backupMounts: (process.env.BACKUP_MOUNTS ?? "backup").split(",").map((label) => label.trim()).filter(Boolean),
     journalctl: (process.env.JOURNALCTL ?? "journalctl").split(" ").filter(Boolean),

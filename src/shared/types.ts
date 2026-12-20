@@ -318,6 +318,10 @@ export interface Links {
   miniflux: string | null;
   speedtest?: string | null;
   dozzle?: string | null;
+  jellyfin?: string | null;
+  sonarr?: string | null;
+  radarr?: string | null;
+  qbittorrent?: string | null;
 }
 
 export interface Snapshot {
@@ -340,6 +344,7 @@ export interface Snapshot {
   uptime: UptimeStats;
   usage: UsageStats;
   home: HomeStats;
+  video: VideoStats;
 }
 
 /** One sample per tick, keyed like `cpu`, `mem`, `net:enp5s0:rx`, `disk:sda:write`. */
@@ -540,6 +545,47 @@ export interface HomeStats {
   dns: DnsStats;
   internet: InternetStats;
   reading: ReadingStats;
+}
+
+/** A download in Sonarr's or Radarr's queue. */
+export interface QueueItem {
+  title: string;
+  /** 0..1 */
+  progress: number;
+  size: number;
+  /** Epoch ms, when the client gave an estimate. */
+  eta: number | null;
+  /** Sonarr/Radarr's own word: downloading, queued, paused, completed, warning... */
+  status: string;
+}
+
+/** Jellyfin, Sonarr, Radarr and qBittorrent: the self-hosted tv and film stack. */
+export interface VideoStats {
+  jellyfin: {
+    reachable: boolean;
+    movies: number;
+    series: number;
+    episodes: number;
+    playing: { user: string; title: string; subtitle: string | null; client: string; progress: number; paused: boolean; transcode: boolean }[];
+    /** Newest first; a series' new episodes are folded into one row. */
+    recentlyAdded: { id: string; title: string; subtitle: string; addedAt: string }[];
+  };
+  sonarr: {
+    reachable: boolean;
+    /** Next 7 days, soonest first. */
+    upcoming: { series: string; episode: string; title: string; airsAt: string; hasFile: boolean }[];
+    queue: QueueItem[];
+  };
+  radarr: {
+    reachable: boolean;
+    movies: number;
+    onDisk: number;
+    queue: QueueItem[];
+    recentlyAdded: { title: string; year: number | null; addedAt: string }[];
+  };
+  torrents: { reachable: boolean; downloading: number; seeding: number; errored: number; downBps: number; upBps: number };
+  /** The filesystem the media library lives on, as Sonarr sees `/data`. */
+  disk: { free: number; total: number } | null;
 }
 
 /** One journald entry. `at` is microseconds since the epoch, as journald stores it. */
