@@ -1167,6 +1167,8 @@ def do_cleanup(action):
 def perform(action):
     """Runs one action and returns a short result. Callers decide whether a tap / PIN was needed."""
     kind, arg = action["do"], action.get("arg")
+    if kind in ("restart", "redeploy") and parked(str(arg or ""), app_of(str(arg or "")) or ""):
+        return f"refused: {arg} is parked (stopped on purpose, listed in {PARKED_FILE})"
     if kind == "restart":
         row, error = find_container(arg)
         if error:
@@ -1298,6 +1300,8 @@ def app_of(target):
 
 
 def redeploy(target):
+    if parked(target, app_of(target) or ""):
+        return f"refused: {target} is parked (stopped on purpose, listed in {PARKED_FILE})"
     app = app_of(target)
     if not app:
         return f"refused: {target} is not a Dokploy app"
@@ -1882,6 +1886,18 @@ def follow_up_redeploy(target, thread, reply_to):
 ACT_TOOLS = {"restart_now", "redeploy_now", "run_job_now", "fix_now", "tidy_now"}
 
 
+PARKED_FILE = "/etc/keep/parked"
+
+
+def parked(*names):
+    """Apps stopped on purpose: one name fragment per line in /etc/keep/parked (# comments ok). Never revived."""
+    try:
+        tokens = [l.split("#")[0].strip() for l in open(PARKED_FILE)]
+    except OSError:
+        return False
+    return any(t and n and t in n for t in tokens for n in names)
+
+
 def act(name, args, thread, reply_to):
     """The owner asked for it, so safe actions run without another tap; still capped per turn."""
     convo = CONVERSATIONS.get(thread) or {}
@@ -1903,6 +1919,8 @@ def act(name, args, thread, reply_to):
         action = {"do": "fix", "arg": args["target"]}
     else:
         action = {"do": "tidy_full"}
+    if action["do"] in ("restart", "redeploy") and parked(action["arg"], app_of(action["arg"]) or ""):
+        return f"refused: {action['arg']} is parked (stopped on purpose, listed in {PARKED_FILE}). Leave it stopped."
     result = perform(action)
     safe_send(thread, f"🛠 {describe(action)}\n→ {result[:500]}", reply_to=reply_to, silent=True)
     if action["do"] == "redeploy" and not result.startswith(("failed", "refused")):
