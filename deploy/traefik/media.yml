@@ -1,0 +1,60 @@
+# Lives at /etc/dokploy/traefik/dynamic/media.yml on the-keep.
+# Tailnet only media stack (deploy/media/docker-compose.yml): tv. -> jellyfin, sonarr., radarr., prowlarr., torrent. -> qbittorrent.
+http:
+  routers:
+    media-jellyfin:
+      rule: Host(`tv.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: media-jellyfin
+      tls:
+        certResolver: vercel
+    media-sonarr:
+      rule: Host(`sonarr.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: media-sonarr
+      tls:
+        certResolver: vercel
+    media-radarr:
+      rule: Host(`radarr.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: media-radarr
+      tls:
+        certResolver: vercel
+    media-prowlarr:
+      rule: Host(`prowlarr.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: media-prowlarr
+      tls:
+        certResolver: vercel
+    media-qbittorrent:
+      rule: Host(`torrent.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: media-qbittorrent
+      tls:
+        certResolver: vercel
+  services:
+    media-jellyfin:
+      loadBalancer:
+        servers:
+          - url: http://jellyfin:8096
+    media-sonarr:
+      loadBalancer:
+        servers:
+          - url: http://sonarr:8989
+    media-radarr:
+      loadBalancer:
+        servers:
+          - url: http://radarr:7878
+    media-prowlarr:
+      loadBalancer:
+        servers:
+          - url: http://prowlarr:9696
+    media-qbittorrent:
+      loadBalancer:
+        servers:
+          - url: http://qbittorrent:8080
