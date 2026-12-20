@@ -299,6 +299,8 @@ def main():
     ap.add_argument("--sonarr-url")
     ap.add_argument("--sonarr-key")
     ap.add_argument("--no-movies", action="store_true", help="leave movies out (default: add them to Radarr)")
+    ap.add_argument("--movies-monitored", action="store_true",
+                    help="monitor added movies so Radarr downloads them (default: add as an unmonitored catalog)")
     args = ap.parse_args()
 
     if args.file:
@@ -390,9 +392,10 @@ def main():
                 planned[("movie", tmdb_id)] = it["_id"]
                 if args.apply:
                     body = dict(mlook)
-                    body.update({"rootFolderPath": MOVIE_ROOT, "qualityProfileId": movie_profile, "monitored": True,
+                    body.update({"rootFolderPath": MOVIE_ROOT, "qualityProfileId": movie_profile,
+                                 "monitored": args.movies_monitored or args.search,
                                  "minimumAvailability": "released", "tags": [],
-                                 "addOptions": {"searchForMovie": args.search, "monitor": "movieOnly"}})
+                                 "addOptions": {"searchForMovie": args.search, "monitor": "movieOnly" if (args.movies_monitored or args.search) else "none"}})
                     try:
                         added = radarr.req("POST", "/api/v3/movie", body)
                         row["decision"] += " (added)"
