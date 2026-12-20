@@ -59,6 +59,18 @@ def resolve(name):
     return ips[0] if ips else None
 
 
+PARKED_FILE = "/etc/keep/parked"
+
+
+def parked(*names):
+    """Apps stopped on purpose: one name fragment per line in /etc/keep/parked (# comments ok). Never revived."""
+    try:
+        tokens = [l.split("#")[0].strip() for l in open(PARKED_FILE)]
+    except OSError:
+        return False
+    return any(t and n and t in n for t in tokens for n in names)
+
+
 def public_hosts():
     out = subprocess.run(["docker", "exec", "dokploy-traefik", "wget", "-qO-",
                           "http://localhost:8080/api/http/routers?per_page=1000"],
@@ -66,6 +78,8 @@ def public_hosts():
     public, private = set(), set()
     for router in json.loads(out or "[]"):
         hosts = {h for h in re.findall(r"Host\(`([^`]+)`\)", router.get("rule", "")) if h.endswith(DOMAIN)}
+        if parked(router.get("name", ""), router.get("service", "")):
+            continue
         tailnet = any("tailnet-only" in m for m in router.get("middlewares") or [])
         (private if tailnet else public).update(hosts)
     return sorted(public - private)
