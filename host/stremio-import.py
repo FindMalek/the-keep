@@ -80,6 +80,9 @@ def stremio_library(auth_key):
 def find_items(data):
     """Return library items from any of the known file shapes."""
     if isinstance(data, list):
+        # web export: {"__id": "tt..", "_id": <row id>, "d": {<library item>}}
+        if data and all(isinstance(x, dict) and isinstance(x.get("d"), dict) for x in data):
+            return [x["d"] for x in data]
         if all(isinstance(x, dict) and "_id" in x for x in data):
             return data
         out = []
