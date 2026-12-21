@@ -1,0 +1,356 @@
+# Lives at /etc/dokploy/traefik/dynamic/sleep-on-idle.yml on the-keep. Hand-written, Dokploy never touches it.
+# Sleep-on-idle for demos (Sablier, deploy/sablier/docker-compose.yml). Each demo gets a websecure router with
+# priority 1000 that shadows Dokploy's own router for the same host and adds the sablier middleware.
+# Dokploy's routers stay as they are, so deleting this file (or a block in it) puts a demo straight back on its
+# normal route. The plugin itself is declared in /etc/dokploy/traefik/traefik.yml (experimental.plugins.sablier).
+# Redeploying a demo in Dokploy leaves this file alone; the demo comes up, gets a 30m session, then sleeps.
+# To opt a demo out remove its router+middleware+service here
+# and drop its sablier.enable label (Dokploy swarm settings + docker service update --label-rm sablier.enable).
+# keep-reachability skips every host that has a sleep-* router, so its checks never wake or redeploy a demo.
+http:
+  routers:
+    sleep-existence:
+      rule: Host(`existence.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-existence, sleep-retry]
+      service: sleep-existence
+      tls:
+        certResolver: cloudflare
+    sleep-function03:
+      rule: Host(`function03.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-function03, sleep-retry]
+      service: sleep-function03
+      tls:
+        certResolver: cloudflare
+    sleep-hooks-fyi:
+      rule: Host(`hooks-fyi.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-hooks-fyi, sleep-retry]
+      service: sleep-hooks-fyi
+      tls:
+        certResolver: cloudflare
+    sleep-lead-insight:
+      rule: Host(`lead-insight.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-lead-insight, sleep-retry]
+      service: sleep-lead-insight
+      tls:
+        certResolver: cloudflare
+    sleep-primavera:
+      rule: Host(`primavera.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-primavera, sleep-retry]
+      service: sleep-primavera
+      tls:
+        certResolver: cloudflare
+    sleep-promolab:
+      rule: Host(`promolab.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-promolab, sleep-retry]
+      service: sleep-promolab
+      tls:
+        certResolver: cloudflare
+    sleep-rfh:
+      rule: Host(`rfh.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [redirect-demo-rfh-ue7yvr-5, sleep-rfh, sleep-retry]
+      service: sleep-rfh
+      tls:
+        certResolver: cloudflare
+    sleep-stage-up:
+      rule: Host(`stage-up.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-stage-up, sleep-retry]
+      service: sleep-stage-up
+      tls:
+        certResolver: cloudflare
+    sleep-tallyzero:
+      rule: Host(`tallyzero.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-tallyzero, sleep-retry]
+      service: sleep-tallyzero
+      tls:
+        certResolver: cloudflare
+    sleep-undrstnd-api:
+      rule: Host(`undrstnd-api.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-undrstnd-api, sleep-retry]
+      service: sleep-undrstnd-api
+      tls:
+        certResolver: cloudflare
+    sleep-undrstnd-docs:
+      rule: Host(`undrstnd-docs.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-undrstnd-docs, sleep-retry]
+      service: sleep-undrstnd-docs
+      tls:
+        certResolver: cloudflare
+    sleep-undrstnd:
+      rule: Host(`undrstnd.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-undrstnd, sleep-retry]
+      service: sleep-undrstnd
+      tls:
+        certResolver: cloudflare
+    sleep-uniswaphooks:
+      rule: Host(`uniswaphooks.demo.findmalek.engineer`)
+      entryPoints: [websecure]
+      priority: 1000
+      middlewares: [sleep-uniswaphooks, sleep-retry]
+      service: sleep-uniswaphooks
+      tls:
+        certResolver: cloudflare
+  middlewares:
+    # sablier calls a demo ready once its swarm task runs; the app may need a few more seconds to listen
+    sleep-retry:
+      retry:
+        attempts: 20
+        initialInterval: 500ms
+    sleep-existence:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-existence-uykb6k
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: existence demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-function03:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-function03-htet8w
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: function03 demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-hooks-fyi:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-hooks-fyi-6nvtog
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: hooks-fyi demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-lead-insight:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-lead-insight-ixnpmu
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: lead-insight demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-primavera:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-primavera-fxulgc
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: primavera demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-promolab:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-promolab-hbyre0
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: promolab demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-rfh:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-rfh-ue7yvr
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: rfh demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-stage-up:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-stage-up-3ocli3
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: stage-up demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-tallyzero:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-tallyzero-xezon8
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: tallyzero demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-undrstnd-api:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-undrstnd-api-ladsqr
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: undrstnd-api demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-undrstnd-docs:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-undrstnd-docs-1sqikt
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: undrstnd-docs demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-undrstnd:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-undrstnd-zcpu6x
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: undrstnd demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+    sleep-uniswaphooks:
+      plugin:
+        sablier:
+          sablierUrl: http://keep-sablier:10000
+          names: demo-uniswaphooks-6jmi4a
+          sessionDuration: 30m
+          failOpen: true
+          dialTimeout: 2s
+          dynamic:
+            displayName: uniswaphooks demo
+            refreshFrequency: 3s
+          blocking:
+            timeout: 60s
+  services:
+    sleep-existence:
+      loadBalancer:
+        servers:
+          - url: http://demo-existence-uykb6k:3000
+        passHostHeader: true
+    sleep-function03:
+      loadBalancer:
+        servers:
+          - url: http://demo-function03-htet8w:3000
+        passHostHeader: true
+    sleep-hooks-fyi:
+      loadBalancer:
+        servers:
+          - url: http://demo-hooks-fyi-6nvtog:3000
+        passHostHeader: true
+    sleep-lead-insight:
+      loadBalancer:
+        servers:
+          - url: http://demo-lead-insight-ixnpmu:3000
+        passHostHeader: true
+    sleep-primavera:
+      loadBalancer:
+        servers:
+          - url: http://demo-primavera-fxulgc:3000
+        passHostHeader: true
+    sleep-promolab:
+      loadBalancer:
+        servers:
+          - url: http://demo-promolab-hbyre0:3000
+        passHostHeader: true
+    sleep-rfh:
+      loadBalancer:
+        servers:
+          - url: http://demo-rfh-ue7yvr:3000
+        passHostHeader: true
+    sleep-stage-up:
+      loadBalancer:
+        servers:
+          - url: http://demo-stage-up-3ocli3:3000
+        passHostHeader: true
+    sleep-tallyzero:
+      loadBalancer:
+        servers:
+          - url: http://demo-tallyzero-xezon8:3000
+        passHostHeader: true
+    sleep-undrstnd-api:
+      loadBalancer:
+        servers:
+          - url: http://demo-undrstnd-api-ladsqr:8000
+        passHostHeader: true
+    sleep-undrstnd-docs:
+      loadBalancer:
+        servers:
+          - url: http://demo-undrstnd-docs-1sqikt:3001
+        passHostHeader: true
+    sleep-undrstnd:
+      loadBalancer:
+        servers:
+          - url: http://demo-undrstnd-zcpu6x:3000
+        passHostHeader: true
+    sleep-uniswaphooks:
+      loadBalancer:
+        servers:
+          - url: http://demo-uniswaphooks-6jmi4a:3000
+        passHostHeader: true
