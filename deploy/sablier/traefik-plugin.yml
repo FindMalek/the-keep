@@ -1,0 +1,11 @@
+# Appended to /etc/dokploy/traefik/traefik.yml on the-keep (static config; backup of the original next to it:
+# traefik.yml.bak-2026-12-20). Needs a Traefik restart (docker restart dokploy-traefik, ~10 s).
+# Pinned to v1.5.1: v1.6.0 targets Traefik 3.8 (Yaegi v2) and fails to load on 3.7.x.
+# Traefik downloads the plugin from plugins.traefik.io on every start. If that fails Traefik still starts,
+# the sleep-* routers error out and the demos fall back to their normal Dokploy routes (sleeping ones 502).
+# If Dokploy ever rewrites traefik.yml (Traefik settings in its UI), re-append this block.
+experimental:
+  plugins:
+    sablier:
+      moduleName: github.com/sablierapp/sablier-traefik-plugin
+      version: v1.5.1
