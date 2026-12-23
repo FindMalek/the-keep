@@ -34,6 +34,7 @@ SONARR_CONFIG = "/srv/media-stack/sonarr/config.xml"
 RADARR_CONFIG = "/srv/media-stack/radarr/config.xml"
 MOVIE_ROOT = "/data/media/movies"
 PROFILE_NAME = "720p"
+ANIME_PROFILE_NAME = "Anime"
 TV_ROOT = "/data/media/tv"
 ANIME_ROOT = "/data/media/anime"
 ANIME_TAG = "anime"
@@ -342,11 +343,12 @@ def main():
 
     sonarr = Sonarr.discover(args.sonarr_url, args.sonarr_key)
     existing = {s["tvdbId"]: s for s in sonarr.req("GET", "/api/v3/series")}
-    profile_id = next((p["id"] for p in sonarr.req("GET", "/api/v3/qualityprofile") if p["name"] == PROFILE_NAME), None)
+    profiles = {p["name"]: p["id"] for p in sonarr.req("GET", "/api/v3/qualityprofile")}
+    profile_id, anime_profile_id = profiles.get(PROFILE_NAME), profiles.get(ANIME_PROFILE_NAME)
     tag_id = next((t["id"] for t in sonarr.req("GET", "/api/v3/tag") if t["label"] == ANIME_TAG), None)
     roots = {r["path"] for r in sonarr.req("GET", "/api/v3/rootfolder")}
-    if profile_id is None or TV_ROOT not in roots or ANIME_ROOT not in roots or tag_id is None:
-        sys.exit(f"sonarr setup missing: profile={profile_id} roots={sorted(roots)} anime tag={tag_id}")
+    if profile_id is None or anime_profile_id is None or TV_ROOT not in roots or ANIME_ROOT not in roots or tag_id is None:
+        sys.exit(f"sonarr setup missing: profile={profile_id} anime profile={anime_profile_id} roots={sorted(roots)} anime tag={tag_id}")
 
     radarr = movie_profile = None
     movies_existing = {}
@@ -437,7 +439,7 @@ def main():
                 body = dict(look)
                 body.update({
                     "rootFolderPath": ANIME_ROOT if anime else TV_ROOT,
-                    "qualityProfileId": profile_id,
+                    "qualityProfileId": anime_profile_id if anime else profile_id,
                     "seriesType": "anime" if anime else "standard",
                     "seasonFolder": True, "monitored": True, "monitorNewItems": "all",
                     "tags": [tag_id] if anime else [],
