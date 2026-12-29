@@ -1,0 +1,16 @@
+# Lives at /etc/dokploy/traefik/dynamic/bookorbit.yml on the-keep.
+# Tailnet only: books.findmalek.engineer -> bookorbit:3000.
+http:
+  routers:
+    bookorbit:
+      rule: Host(`books.findmalek.engineer`)
+      entryPoints: [websecure]
+      middlewares: [tailnet-only]
+      service: bookorbit
+      tls:
+        certResolver: vercel
+  services:
+    bookorbit:
+      loadBalancer:
+        servers:
+          - url: http://bookorbit:3000
