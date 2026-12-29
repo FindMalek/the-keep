@@ -42,6 +42,7 @@ image: restore with that version or a newer one. Parking stops keep-bot from res
 ```sh
 set -e
 DAY=/srv/backup-hdd/bookorbit/2026-12-29
+test -f $DAY/database.dump
 P=compose-navigate-auxiliary-microchip-7j9cyl
 echo "$P" >> /etc/keep/parked
 docker stop $P-app-1 $P-db-1
@@ -58,6 +59,8 @@ docker start $P-app-1
 sed -i "/^$P$/d" /etc/keep/parked
 ```
 
+If a step fails, the app stays parked until the last line has run.
+
 If the containers are gone: run the `install`, `rsync` and `install` lines first, deploy the backup's
-`docker-compose.yml` in Dokploy, set `P` to the new app name, `docker stop $P-app-1`, then continue from `dropdb`. Put
+`docker-compose.yml` in Dokploy, set `P` to the new app name, run the `echo` line, `docker stop $P-app-1`, then continue from `dropdb`. Put
 the new name in `PROJECT` in `keep-bookorbit-backup.py` too.

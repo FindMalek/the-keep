@@ -125,7 +125,11 @@ def existing_files():
 def main():
     with open(KEY_FILE, encoding="utf-8") as handle:
         key = handle.read().strip()
+    if len(key.split()) != 1:
+        raise RuntimeError(f"{KEY_FILE} does not hold one key")
     library = books(key)
+    if not library:
+        raise RuntimeError("BookOrbit returned no books")
     by_book, failed = {}, []
     for book_id in library:
         try:
