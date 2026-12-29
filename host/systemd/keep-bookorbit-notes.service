@@ -1,0 +1,9 @@
+[Unit]
+Description=Write BookOrbit highlights and notes to Markdown
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/keep-bookorbit-notes
+TimeoutStartSec=30min

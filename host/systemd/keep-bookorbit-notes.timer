@@ -1,0 +1,9 @@
+[Unit]
+Description=Write BookOrbit highlights and notes to Markdown every night
+
+[Timer]
+OnCalendar=*-*-* 02:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up BookOrbit to the HDD
+After=docker.service network-online.target keep-bookorbit-notes.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/keep-bookorbit-backup
+TimeoutStartSec=30min
