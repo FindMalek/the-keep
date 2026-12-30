@@ -1,0 +1,20 @@
+[Unit]
+Description=Sort the library inbox into BookOrbit and Jellyfin
+RequiresMountsFor=/srv
+
+[Service]
+Type=oneshot
+User=findmalek
+Group=findmalek
+ExecStart=/usr/bin/python3 -I /usr/local/bin/keep-library-import
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# one path on purpose: hard links do not work across separate ReadWritePaths mounts
+ReadWritePaths=/srv
+MemoryMax=1G

@@ -5,6 +5,7 @@ Private library at https://books.findmalek.engineer (tailnet only). Dokploy: "Pe
 | What | Where |
 |---|---|
 | Books | `/srv/bookorbit/books` |
+| Manga, one folder per series | `/srv/bookorbit/manga` |
 | Import folder (Library Dock) | `/srv/bookorbit/import` |
 | Covers and app data | `/srv/bookorbit/data` |
 | Database | `/srv/bookorbit/postgres` |
@@ -18,13 +19,35 @@ Private library at https://books.findmalek.engineer (tailnet only). Dokploy: "Pe
 The notes job uses a read-only API key that never expires, in `/srv/bookorbit/secrets/notes_api_key`. Journal entries
 refuse API keys, so they are in the database backup but not in the Markdown files.
 
+## Library inbox
+
+Put files you bought or ripped in `/srv/library/inbox`. `keep-library-import` looks every 5 minutes and waits until a
+file has not changed for 2 minutes.
+
+| File | Goes to |
+|---|---|
+| EPUB, PDF | `books/<Author> - <Title>.epub`; a PDF keeps its name |
+| CBZ, CBR named `Series v01` | `manga/<Series>/<Series> v01.cbz` |
+| MKV, MP4 named `Title (Year)` | `/srv/data/media/movies/Title (Year)/` |
+| MKV, MP4 named `Show S01E05` | `/srv/data/media/anime/<Show>/Season 01/`, if the show is there already or the file is in `inbox/anime` |
+
+It never overwrites or deletes. Unclear, duplicate, damaged or DRM-locked files go to `/srv/library/review`, each with a
+`.txt` that says why. To try again, rename the file and move it back to the inbox. A damaged CBR, or one
+with a password on its pages only, is not detected.
+Films and episodes are not in the nightly backup. The wishlist is `/srv/library/wishlist.md`.
+
+BookOrbit has no reading direction per library: the comic default of the account is right to left, and a western comic
+is switched in the reader.
+
 ## Install the jobs
 
 ```sh
 install -m 755 host/keep-bookorbit-notes.py /usr/local/bin/keep-bookorbit-notes
 install -m 755 host/keep-bookorbit-backup.py /usr/local/bin/keep-bookorbit-backup
-cp host/systemd/keep-bookorbit-* /etc/systemd/system/ && systemctl daemon-reload
-systemctl enable --now keep-bookorbit-notes.timer keep-bookorbit-backup.timer
+install -d -o 1000 -g 1000 -m 750 /srv/bookorbit/manga /srv/library /srv/library/review /srv/library/inbox /srv/library/inbox/{anime,movies}
+install -m 755 host/keep-library-import.py /usr/local/bin/keep-library-import
+cp host/systemd/keep-bookorbit-* host/systemd/keep-library-import.* /etc/systemd/system/ && systemctl daemon-reload
+systemctl enable --now keep-bookorbit-notes.timer keep-bookorbit-backup.timer keep-library-import.timer
 ```
 
 ## Update
@@ -48,7 +71,9 @@ echo "$P" >> /etc/keep/parked
 docker stop $P-app-1 $P-db-1
 mv /srv/bookorbit /srv/bookorbit.before-restore
 install -d -m 755 /srv/bookorbit
+install -d -o 1000 -g 1000 -m 750 /srv/bookorbit/manga
 rsync -a $DAY/books $DAY/import $DAY/data $DAY/notes $DAY/secrets /srv/bookorbit/
+if test -d $DAY/manga; then rsync -a $DAY/manga /srv/bookorbit/; fi
 install -d -o 999 -g 999 -m 700 /srv/bookorbit/postgres
 docker start $P-db-1
 until docker exec $P-db-1 pg_isready -h 127.0.0.1 -U bookorbit -d bookorbit; do sleep 2; done

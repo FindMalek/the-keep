@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nightly BookOrbit backup to the HDD: database dump, books, app data, notes and secrets. Keeps 14 days.
+"""Nightly BookOrbit backup to the HDD: database dump, books, manga, app data, notes and secrets. Keeps 14 days.
 
 Each day is a full folder; unchanged files are hardlinks to the previous day. Restore steps: deploy/bookorbit/README.md.
 """
@@ -17,7 +17,7 @@ MOUNT = "/srv/backup-hdd"
 DEST = os.environ.get("BOOKORBIT_DEST", f"{MOUNT}/bookorbit")
 PROJECT = os.environ.get("BOOKORBIT_PROJECT", "compose-navigate-auxiliary-microchip-7j9cyl")
 PUSH_FILE = f"{SOURCE}/secrets/kuma_backup_push_url"
-FOLDERS = ("books", "import", "data", "notes", "secrets")
+FOLDERS = ("books", "manga", "import", "data", "notes", "secrets")
 EXCLUDES = (".kepub-cache", ".delivery-cache")
 KEEP = 14
 DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})(-\d{6})?$")

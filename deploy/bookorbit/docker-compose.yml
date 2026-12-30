@@ -1,5 +1,5 @@
 # Dokploy: "Personal" → compose "bookorbit". Private library, tailnet only: books.findmalek.engineer.
-# Everything lives in /srv/bookorbit (books, import, data, postgres, notes, secrets). Secrets are root-only files.
+# Everything lives in /srv/bookorbit (books, manga, import, data, postgres, notes, secrets). Secrets are root-only files.
 services:
   app:
     image: ghcr.io/bookorbit/bookorbit:3.14.0@sha256:7311c33f36776d505b85e865b7a79e34590bfc9bdba1c02e2b87ee817ea067e4
@@ -21,12 +21,13 @@ services:
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       SETUP_BOOTSTRAP_TOKEN_FILE: /run/secrets/setup_token
       BOOK_DOCK_PATH: /import
-      LIBRARY_BROWSE_ROOT: /books
+      LIBRARY_BROWSE_ROOT: /
       PUID: "1000"
       PGID: "1000"
       TZ: Etc/UTC
     volumes:
       - /srv/bookorbit/books:/books
+      - /srv/bookorbit/manga:/manga
       - /srv/bookorbit/import:/import
       - /srv/bookorbit/data:/data
       - /srv/bookorbit/secrets/postgres_password:/run/secrets/postgres_password:ro
